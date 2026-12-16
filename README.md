@@ -335,7 +335,9 @@ Ce volume réduit est volontaire. Il permet aux étudiants de comprendre la stru
 
 En revanche, ces 20 documents ne sont pas suffisants pour tirer des conclusions pertinentes sur les performances de l'indexation.
 
-Un jeu de données plus volumineux sera préparé séparément pour les démonstrations de performances :
+Le script `scripts/indexes.js` permet de comparer un parcours complet et un parcours indexé sur le jeu actuel, et de tester les index géospatial et texte. Les 20 documents du jeu initial ne suffisent toutefois pas à tirer des conclusions de performance représentatives.
+
+Pour des démonstrations de performances plus fiables, utiliser un jeu de données plus volumineux :
 
 - Comparaison `COLLSCAN` et `IXSCAN`.
 - Analyse des documents examinés et retournés.
@@ -343,6 +345,11 @@ Un jeu de données plus volumineux sera préparé séparément pour les démonst
 - Comparaison avant et après création d'index.
 
 Le dépôt de départ reste ainsi léger et facile à installer pour tous les étudiants.
+
+Le protocole d'indexation avant/après, les index composé, géospatial et texte,
+ainsi que le tableau de résultats sont disponibles dans
+[`docs/rapport_index.md`](docs/rapport_index.md). Pour exécuter les mesures
+depuis PowerShell, utiliser la commande indiquée dans ce rapport.
 
 ## 12. Informations techniques
 
