@@ -18,6 +18,20 @@ services:
     volumes:
       - redis_data:/data
 
+  postgres:
+    image: postgres:17-alpine
+    container_name: queenbee-postgresdb
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: queenbee
+      POSTGRES_PASSWORD: queenbee
+      POSTGRES_DB: queenbee
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
 volumes:
   mongo_data:
   redis_data:
+  postgres_data:
