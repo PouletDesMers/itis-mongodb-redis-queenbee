@@ -101,6 +101,41 @@ Résultat attendu :
 VERIFICATION REUSSIE
 ```
 
+### Preuve de vérification (J1-01)
+
+Sortie observée lors de la vérification de l'environnement (`docker compose ps`, `scripts/verify_data.js` et `redis-cli PING`) :
+
+```text
+$ docker compose ps
+NAME                  IMAGE                COMMAND                  SERVICE    CREATED       STATUS       PORTS
+queenbee-mongodb      mongo:7              "docker-entrypoint.s…"   mongodb    3 hours ago   Up 3 hours   127.0.0.1:27017->27017/tcp
+queenbee-postgresdb   postgres:17-alpine   "docker-entrypoint.s…"   postgres   3 hours ago   Up 3 hours   127.0.0.1:5432->5432/tcp
+queenbee-redis        redis:7-alpine       "docker-entrypoint.s…"   redis      5 hours ago   Up 4 hours   127.0.0.1:6379->6379/tcp
+
+$ docker exec queenbee-redis redis-cli PING
+PONG
+
+$ docker exec -i queenbee-mongodb mongosh queenbee --quiet < scripts/verify_data.js
+==================================
+ VERIFICATION DES DONNEES QUEENBEE
+==================================
+
+hives : 5 / 5 documents
+inspections : 5 / 5 documents
+measures : 10 / 10 documents
+
+Dates BSON :
+Inspections avec date incorrecte : 0
+Mesures avec date incorrecte     : 0
+
+Positions GeoJSON incorrectes : 0
+Inspections contenant 'frelon' : 1
+
+==================================
+VERIFICATION REUSSIE
+==================================
+```
+
 ## 6. Accéder à MongoDB
 
 Ouvrir le shell MongoDB :
