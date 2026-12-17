@@ -1,0 +1,11 @@
+{
+  "client_uuid": "5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb",
+  "ruche_id": "RU-API-E2E",
+  "date": "2026-12-17T10:00:00.000Z",
+  "etat": "bon",
+  "observations": [
+    { "type": "couvain", "etat": "compact" },
+    { "type": "varroa", "niveau": 2, "photos": ["varroa_test.jpg"] },
+    { "type": "note", "texte": "Inspection de demonstration." }
+  ]
+}

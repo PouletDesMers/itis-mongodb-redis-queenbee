@@ -1,0 +1,40 @@
+import { MongoClient } from "mongodb";
+import { createApp } from "./app.js";
+
+const port = Number(process.env.PORT ?? 3000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("PORT doit être un port TCP valide.");
+}
+
+const mongoUri = process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27017";
+const databaseName = process.env.MONGODB_DB ?? "queenbee";
+const client = new MongoClient(mongoUri, { maxPoolSize: 10 });
+
+async function start() {
+    await client.connect();
+    const db = client.db(databaseName);
+
+    await db.collection("inspections").createIndex(
+        { client_uuid: 1 },
+        { unique: true, sparse: true, name: "client_uuid_unique" }
+    );
+
+    const app = createApp({ db });
+    const server = app.listen(port, "127.0.0.1", () => {
+        console.log(`QueenBee API en écoute sur http://127.0.0.1:${port}`);
+        console.log(`MongoDB : ${databaseName}`);
+    });
+
+    const shutdown = async () => {
+        server.close();
+        await client.close();
+    };
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+}
+
+start().catch(async (error) => {
+    console.error("Impossible de démarrer l'API QueenBee.", error);
+    await client.close();
+    process.exitCode = 1;
+});

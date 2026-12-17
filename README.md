@@ -382,6 +382,7 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
 |---|---|
 | MongoDB | `mongo:7` |
 | Redis | `redis:7-alpine` |
+| API d'inspections | Node.js / Express, voir [`api/README.md`](api/README.md) |
 | Base MongoDB | `queenbee` |
 | Conteneur MongoDB | `queenbee-mongodb` |
 | Conteneur Redis | `queenbee-redis` |

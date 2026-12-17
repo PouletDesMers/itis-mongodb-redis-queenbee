@@ -1,0 +1,7 @@
+{
+  "client_uuid": "6e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb",
+  "ruche_id": { "$ne": null },
+  "date": "2026-12-17T10:00:00.000Z",
+  "etat": "bon",
+  "observations": []
+}

@@ -1,0 +1,133 @@
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasUnsafeKeys(value) {
+    const pending = [value];
+
+    while (pending.length > 0) {
+        const current = pending.pop();
+        if (current === null || typeof current !== "object") {
+            continue;
+        }
+
+        for (const [key, child] of Object.entries(current)) {
+            if (key.startsWith("$") || key.includes(".")) {
+                return true;
+            }
+            pending.push(child);
+        }
+    }
+
+    return false;
+}
+
+function hasOnlyKeys(value, allowedKeys) {
+    return Object.keys(value).every((key) => allowedKeys.includes(key));
+}
+
+function validateObservation(observation, index) {
+    if (!isRecord(observation) || typeof observation.type !== "string") {
+        return { error: `observations[${index}] doit avoir un type valide.` };
+    }
+
+    if (observation.type === "couvain") {
+        if (!hasOnlyKeys(observation, ["type", "etat"])
+            || typeof observation.etat !== "string"
+            || observation.etat.trim().length === 0
+            || observation.etat.length > 100) {
+            return { error: `observations[${index}] doit contenir un etat de couvain valide.` };
+        }
+        return { value: { type: "couvain", etat: observation.etat.trim() } };
+    }
+
+    if (observation.type === "varroa") {
+        const allowed = ["type", "niveau", "photos"];
+        if (!hasOnlyKeys(observation, allowed)
+            || !Number.isInteger(observation.niveau)
+            || observation.niveau < 0
+            || observation.niveau > 10
+            || (observation.photos !== undefined
+                && (!Array.isArray(observation.photos)
+                    || observation.photos.length > 20
+                    || observation.photos.some((photo) =>
+                        typeof photo !== "string" || photo.trim().length === 0 || photo.length > 255)))) {
+            return { error: `observations[${index}] doit contenir un niveau varroa entre 0 et 10.` };
+        }
+
+        const value = { type: "varroa", niveau: observation.niveau };
+        if (observation.photos !== undefined) {
+            value.photos = observation.photos.map((photo) => photo.trim());
+        }
+        return { value };
+    }
+
+    if (observation.type === "note") {
+        if (!hasOnlyKeys(observation, ["type", "texte"])
+            || typeof observation.texte !== "string"
+            || observation.texte.trim().length === 0
+            || observation.texte.length > 2000) {
+            return { error: `observations[${index}] doit contenir un texte valide.` };
+        }
+        return { value: { type: "note", texte: observation.texte.trim() } };
+    }
+
+    return { error: `observations[${index}].type doit être couvain, varroa ou note.` };
+}
+
+export function validateInspection(body) {
+    if (!isRecord(body)) {
+        return { error: "Le corps de la requête doit être un objet JSON." };
+    }
+
+    if (hasUnsafeKeys(body)) {
+        return { error: "Les clés commençant par $ ou contenant un point sont interdites." };
+    }
+
+    if (!hasOnlyKeys(body, ["client_uuid", "ruche_id", "date", "etat", "observations"])) {
+        return { error: "Le corps contient un champ non autorisé." };
+    }
+
+    if (typeof body.client_uuid !== "string" || !UUID_PATTERN.test(body.client_uuid)) {
+        return { error: "client_uuid doit être un UUID valide." };
+    }
+
+    if (typeof body.ruche_id !== "string"
+        || body.ruche_id.trim().length === 0
+        || body.ruche_id.length > 50) {
+        return { error: "ruche_id doit être une chaîne non vide." };
+    }
+
+    if (typeof body.date !== "string" || Number.isNaN(Date.parse(body.date))) {
+        return { error: "date doit être une date ISO valide." };
+    }
+
+    if (!["bon", "surveillance", "critique"].includes(body.etat)) {
+        return { error: "etat doit être bon, surveillance ou critique." };
+    }
+
+    if (!Array.isArray(body.observations) || body.observations.length > 50) {
+        return { error: "observations doit être un tableau de 0 à 50 éléments." };
+    }
+
+    const observations = [];
+    for (let index = 0; index < body.observations.length; index++) {
+        const result = validateObservation(body.observations[index], index);
+        if (result.error) {
+            return result;
+        }
+        observations.push(result.value);
+    }
+
+    return {
+        value: {
+            client_uuid: body.client_uuid.toLowerCase(),
+            ruche_id: body.ruche_id.trim(),
+            date: new Date(body.date),
+            etat: body.etat,
+            observations
+        }
+    };
+}
