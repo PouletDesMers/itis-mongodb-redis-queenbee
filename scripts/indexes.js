@@ -1,4 +1,4 @@
-// J1-04 : Mesure des index MongoDB
+// J1-07 : Mesure des index MongoDB
 // Execution PowerShell :
 //   Get-Content -Raw scripts/indexes.js | docker exec -i queenbee-mongodb mongosh queenbee --quiet --file /dev/stdin
 

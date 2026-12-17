@@ -206,8 +206,10 @@ print("8. Mesures inserees : " + mesures.length + " en " + nbLots + " lots de " 
 // ETAPE 9 : Preuve finale 
 
 const nbMesuresGenerees = db.measures.countDocuments({ ruche_id: { $in: codes } });
+const nbRuchesGenerees = db.hives.countDocuments({ code: { $in: codes } });
 
 print("\n9. Comptage en base :");
+print("   hives generees      : " + nbRuchesGenerees + " (attendu : " + NB_RUCHES + ")");
 print("   hives    (total)    : " + db.hives.countDocuments());
 print("   measures (total)    : " + db.measures.countDocuments());
 print("   measures generees   : " + nbMesuresGenerees + " (attendu : " + NB_RUCHES * nbCreneaux + ")");
@@ -230,7 +232,13 @@ print("12. Taille de measures : "
 print("13. Duree totale : " + ((Date.now() - debutChrono) / 1000).toFixed(1) + " s");
 
 print("\n==========================================");
-print(nbMesuresGenerees >= 100000 && datesInvalides === 0
-    ? " GENERATION REUSSIE (>= 100 000 mesures)"
-    : " GENERATION ECHOUEE");
+if (nbRuchesGenerees !== NB_RUCHES
+    || nbMesuresGenerees !== NB_RUCHES * nbCreneaux
+    || datesInvalides !== 0) {
+    print(" GENERATION ECHOUEE");
+    print("==========================================\n");
+    quit(1);
+}
+
+print(" GENERATION REUSSIE (" + nbMesuresGenerees + " mesures)");
 print("==========================================\n");
