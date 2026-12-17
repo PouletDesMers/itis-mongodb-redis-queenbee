@@ -300,6 +300,10 @@ position: {
 
 Les dates des inspections et des mesures sont converties en BSON Date pendant l'importation.
 
+Les décisions de stockage J1 et le dictionnaire des collections sont
+documentés dans [`docs/choix_architecture.md`](docs/choix_architecture.md) et
+[`docs/dictionnaire.md`](docs/dictionnaire.md).
+
 ### Différence avec le cahier des charges commun QueenBee
 
 Le cahier des charges fonctionnel commun QueenBee présente un modèle métier plus large, comprenant notamment :
@@ -350,6 +354,27 @@ Le protocole d'indexation avant/après, les index composé, géospatial et texte
 ainsi que le tableau de résultats sont disponibles dans
 [`docs/rapport_index.md`](docs/rapport_index.md). Pour exécuter les mesures
 depuis PowerShell, utiliser la commande indiquée dans ce rapport.
+
+Pour générer le jeu reproductible requis par J1-06 avant la mesure des index :
+
+```powershell
+Get-Content -Raw scripts/generate_measures.js | docker exec -i queenbee-mongodb mongosh queenbee --quiet --file /dev/stdin
+```
+
+Le script génère 115 200 mesures pour 400 ruches avec une graine fixe et des
+dates sur les trois jours précédant son exécution. Il supprime uniquement les
+documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
+
+### Ordre d'exécution des preuves J1
+
+1. Après l'import initial, lancer `scripts/verify_data.js` : ses compteurs
+   vérifient volontairement le jeu initial (5 ruches, 5 inspections,
+   10 mesures).
+2. Lancer `scripts/j1_crud.js`, puis `mongo/requetes_j1.js` : les requêtes J1-03
+   s'appuient sur les trois ruches de test ajoutées par le CRUD.
+3. Lancer `scripts/generate_measures.js`, puis `scripts/indexes.js` pour les
+   mesures J1-06/J1-07. Après la génération, les compteurs initiaux de
+   `verify_data.js` ne sont plus les compteurs attendus.
 
 ## 12. Informations techniques
 
