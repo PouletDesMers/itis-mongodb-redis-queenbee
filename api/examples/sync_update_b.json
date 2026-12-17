@@ -1,5 +1,5 @@
 {
-  "version": 99,
+  "version": 1,
   "etat": "surveillance",
   "observations": [
     { "type": "couvain", "etat": "compact" },
