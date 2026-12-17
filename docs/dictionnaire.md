@@ -13,14 +13,14 @@ période de trois jours calculée relativement au jour UTC de son exécution.
 | Champ | Type BSON | Obligatoire | Description et exemple | Sensibilité |
 |---|---|---:|---|---|
 | `_id` | ObjectId | Oui (généré) | Identifiant technique MongoDB. | Interne |
-| `code` | String | Oui | Identifiant métier unique, ex. `RU-0142`. | Interne |
+| `code` | String | Oui | Identifiant métier unique, ex. `RU-0142` ; garanti par l'index unique `code_unique`. | Interne |
 | `site` | String | Oui | Référence au site, ex. `Kolda-03`. | Interne |
 | `espece` | String | Oui | Espèce de l'abeille, ex. `Apis mellifera`. | Public |
 | `actif` | Boolean | Oui | Indique si la ruche est en activité. | Interne |
 | `tags` | Array\<String\> | Oui | Étiquettes opérationnelles, ex. `["colline", "ombre"]`. | Interne |
-| `position` | Object | Oui | Position GeoJSON de type `Point`. | Interne — localisation |
+| `position` | Object | Oui | Position GeoJSON de type `Point`. | **Sensible** — localisation d'un rucher : risque de vol de ruches, ne pas exposer publiquement |
 | `position.type` | String | Oui | Type GeoJSON ; `Point` dans le jeu fourni. | Interne |
-| `position.coordinates` | Array\<Double\> | Oui | `[longitude, latitude]`, ex. `[-14.95, 12.88]`. | Interne — localisation |
+| `position.coordinates` | Array\<Double\> | Oui | `[longitude, latitude]`, ex. `[-14.95, 12.88]`. | **Sensible** — localisation précise (vol de ruches) |
 | `derniere_maintenance` | Date ou Null | Non | Date de maintenance ; champ absent sur les ruches sans valeur renseignée. | Interne |
 
 ## `inspections`
@@ -35,7 +35,7 @@ période de trois jours calculée relativement au jour UTC de son exécution.
 | `observations[].type` | String | Oui | Type d'observation : `couvain`, `varroa` ou `note` dans les exemples. | Interne |
 | `observations[].etat` | String | Selon le type | État du couvain, ex. `compact` ou `irregulier`. | Interne |
 | `observations[].niveau` | Number | Selon le type | Niveau observé pour le varroa, ex. `2`, `5` ou `8`. | Interne |
-| `observations[].photos` | Array\<String\> | Non | Noms ou références de photos, ex. `["varroa_0142.jpg"]`. Les fichiers binaires ne sont pas stockés dans MongoDB. | Interne |
+| `observations[].photos` | Array\<String\> | Non | Noms ou références de photos, ex. `["varroa_0142.jpg"]`. Les fichiers binaires ne sont pas stockés dans MongoDB. | **Sensible** — une photo peut montrer des personnes ou des lieux identifiables |
 | `observations[].texte` | String | Selon le type | Note libre de l'inspection (2 000 caractères max). | Interne — peut contenir des informations opérationnelles |
 | `client_uuid` | String (UUID) | Non (oui via l'API) | Identifiant généré par l'application terrain hors connexion ; clé d'idempotence, index unique `client_uuid_unique`. Ex. `5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb`. | Interne |
 | `version` | Int | Non (oui via l'API) | Version du document, `1` à la création ; sert à la détection de conflit (J2-06). | Interne |

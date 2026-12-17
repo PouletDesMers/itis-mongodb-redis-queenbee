@@ -206,6 +206,20 @@ describe("API QueenBee", () => {
         assert.equal(journal[1].ruche_id, "RU-9999");
     });
 
+    it("journalise aussi les refus de modification (PUT)", async () => {
+        const uuid = "0b7c1f6e-2d3a-4c5b-9e8f-1a2b3c4d5e6f";
+        const response = await request(`/inspections/${uuid}`, {
+            method: "PUT",
+            body: JSON.stringify({ version: 1, etat: "bon", observations: [] })
+        });
+        assert.equal(response.status, 404);
+
+        const entree = await db.collection("rejets").findOne({ route: "PUT /inspections/:client_uuid" });
+        assert.ok(entree);
+        assert.equal(entree.code_http, 404);
+        assert.equal(entree.client_uuid, uuid);
+    });
+
     it("sert la documentation Swagger et le contrat OpenAPI", async () => {
         const docs = await fetch(`${baseUrl}/docs/`);
         assert.equal(docs.status, 200);
@@ -225,24 +239,53 @@ describe("API QueenBee", () => {
         );
     });
 
-    it("liste les inspections d'une ruche avec pagination bornée", async () => {
-        for (const [index, etat] of ["bon", "surveillance", "critique"].entries()) {
+    it("pagine par curseur (date, _id) sans doublon ni saut (J2-07)", async () => {
+        // 5 inspections, dont deux à la même date : le _id départage l'ordre.
+        const dates = ["01", "02", "03", "03", "04"];
+        for (const heure of dates) {
             await request("/inspections", {
                 method: "POST",
-                body: JSON.stringify({
-                    ...validInspection(),
-                    date: `2026-12-17T0${index + 1}:00:00.000Z`,
-                    etat
-                })
+                body: JSON.stringify({ ...validInspection(), date: `2026-12-17T${heure}:00:00.000Z` })
             });
         }
 
-        const firstPage = await request(`/ruches/${hiveCode}/inspections?page=1&limit=2`);
-        assert.equal(firstPage.status, 200);
-        const result = await firstPage.json();
-        assert.equal(result.items.length, 2);
-        assert.equal(result.pagination.total, 3);
-        assert.equal(result.pagination.nextPage, 2);
-        assert.equal(result.items[0].date, "2026-12-17T03:00:00.000Z");
+        const vus = [];
+        let apres = null;
+        let pages = 0;
+        do {
+            const url = `/ruches/${hiveCode}/inspections?limit=2${apres ? `&apres=${apres}` : ""}`;
+            const response = await request(url);
+            assert.equal(response.status, 200);
+            const { items, pagination } = await response.json();
+            vus.push(...items);
+            apres = pagination.suivant;
+            pages++;
+
+            if (pages === 1) {
+                // Une inspection plus récente arrive entre deux pages : avec skip, la
+                // page suivante serait décalée ; avec le curseur, elle ne change pas.
+                await request("/inspections", {
+                    method: "POST",
+                    body: JSON.stringify({ ...validInspection(), date: "2026-12-17T09:00:00.000Z" })
+                });
+            }
+        } while (apres);
+
+        assert.equal(pages, 3);
+        assert.equal(vus.length, 5);
+        assert.equal(new Set(vus.map((i) => i._id)).size, 5, "aucun doublon");
+        assert.deepEqual(
+            vus.map((i) => i.date.slice(11, 13)),
+            ["04", "03", "03", "02", "01"],
+            "ordre date décroissante, sans saut"
+        );
+    });
+
+    it("refuse un curseur invalide et l'ancienne pagination par page", async () => {
+        assert.equal((await request(`/ruches/${hiveCode}/inspections?apres=pas-un-curseur!`)).status, 400);
+        const faux = Buffer.from(JSON.stringify({ d: "x", i: "y" })).toString("base64url");
+        assert.equal((await request(`/ruches/${hiveCode}/inspections?apres=${faux}`)).status, 400);
+        assert.equal((await request(`/ruches/${hiveCode}/inspections?page=2`)).status, 400);
+        assert.equal((await request(`/ruches/${hiveCode}/inspections?limit=500`)).status, 400);
     });
 });

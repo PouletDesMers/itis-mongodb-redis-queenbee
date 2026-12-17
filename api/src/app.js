@@ -30,8 +30,10 @@ async function journaliserRejet(rejets, req, codeHttp, motif) {
         motif,
         champs_recus: Object.keys(body).slice(0, 20)
     };
-    if (typeof body.client_uuid === "string" && body.client_uuid.length <= 36) {
-        entree.client_uuid = body.client_uuid;
+    // PUT /inspections/:client_uuid : l'identifiant est dans l'URL, pas dans le corps
+    const clientUuid = req.params?.client_uuid ?? body.client_uuid;
+    if (typeof clientUuid === "string" && clientUuid.length <= 36) {
+        entree.client_uuid = clientUuid;
     }
     if (typeof body.ruche_id === "string" && body.ruche_id.length <= 50) {
         entree.ruche_id = body.ruche_id;
@@ -57,6 +59,31 @@ function parsePositiveInteger(value, fallback, maximum) {
 
     const parsed = Number(value);
     return Number.isSafeInteger(parsed) && parsed <= maximum ? parsed : null;
+}
+
+// J2-07 - Curseur opaque : (date, _id) du dernier élément, en base64url.
+function encoderCurseur(inspection) {
+    return Buffer.from(JSON.stringify({
+        d: inspection.date.toISOString(),
+        i: inspection._id.toString()
+    })).toString("base64url");
+}
+
+function decoderCurseur(valeur) {
+    if (typeof valeur !== "string" || valeur.length > 200 || !/^[A-Za-z0-9_-]+$/.test(valeur)) {
+        return null;
+    }
+    try {
+        const { d, i } = JSON.parse(Buffer.from(valeur, "base64url").toString("utf8"));
+        const date = new Date(d);
+        if (typeof d !== "string" || Number.isNaN(date.getTime())
+            || typeof i !== "string" || !/^[0-9a-f]{24}$/i.test(i)) {
+            return null;
+        }
+        return { date, id: new ObjectId(i) };
+    } catch {
+        return null;
+    }
 }
 
 function serializeInspection(inspection) {
@@ -197,6 +224,7 @@ export function createApp({ db }) {
     app.put("/inspections/:client_uuid", async (req, res, next) => {
         // 1. L'UUID de l'URL doit etre valide
         if (!isValidUuid(req.params.client_uuid)) {
+            await journaliserRejet(rejets, req, 400, "client_uuid doit être un UUID valide.");
             res.status(400).json({ error: "client_uuid doit être un UUID valide." });
             return;
         }
@@ -204,6 +232,7 @@ export function createApp({ db }) {
         // 2. Le corps doit etre valide (etape 2a)
         const validation = validateInspectionUpdate(req.body);
         if (validation.error) {
+            await journaliserRejet(rejets, req, 400, validation.error);
             res.status(400).json({ error: validation.error });
             return;
         }
@@ -234,12 +263,14 @@ export function createApp({ db }) {
 
                 // 5a. L'inspection n'existe pas
                 if (!current) {
+                    await journaliserRejet(rejets, req, 404, "Inspection introuvable.");
                     res.status(404).json({ error: "Inspection introuvable." });
                     return;
                 }
 
                 // 5b. Version annoncee impossible 
                 if (version > current.version) {
+                    await journaliserRejet(rejets, req, 409, "Version inconnue du serveur.");
                     res.status(409).json({
                         error: "Version inconnue du serveur.",
                         code: "VERSION_INCONNUE",
@@ -288,11 +319,18 @@ export function createApp({ db }) {
             }
 
             // 6. Trop d'ecritures concurrentes : le client devra reessayer
+            await journaliserRejet(rejets, req, 409, "Trop d'écritures concurrentes.");
             res.status(409).json({
                 error: "Trop d'écritures concurrentes, réessayer plus tard.",
                 code: "VERSION_CONFLICT"
             });
-                } catch (error) {
+        } catch (error) {
+            // Dernier rempart : le $jsonSchema de MongoDB refuse la modification
+            if (error.code === 121) {
+                await journaliserRejet(rejets, req, 400, "Document refusé par le schéma MongoDB.");
+                res.status(400).json({ error: "Document refusé par le schéma MongoDB." });
+                return;
+            }
             next(error);
         }
     });
@@ -319,14 +357,32 @@ export function createApp({ db }) {
         }
     });
 
+    // J2-07 - Pagination par curseur sur (date, _id), plutôt que skip.
+    // skip(n) oblige MongoDB à parcourir puis jeter les n premiers éléments à chaque
+    // page : le coût croît avec le numéro de page, et une insertion entre deux pages
+    // décale les résultats (doublons ou éléments sautés). Le curseur reprend
+    // directement après le dernier élément lu, grâce à l'index
+    // { ruche_id: 1, date: -1, _id: -1 } : coût constant quelle que soit la page.
     app.get("/ruches/:id/inspections", async (req, res, next) => {
-        const page = parsePositiveInteger(req.query.page, 1, 1000000);
         const limit = parsePositiveInteger(req.query.limit, 20, 100);
-        if (page === null || limit === null) {
+        if (limit === null) {
+            res.status(400).json({ error: "limit doit être un entier compris entre 1 et 100." });
+            return;
+        }
+        if (req.query.page !== undefined) {
             res.status(400).json({
-                error: "page doit être un entier positif et limit doit être compris entre 1 et 100."
+                error: "La pagination par numéro de page est remplacée par un curseur : utiliser le paramètre apres."
             });
             return;
+        }
+
+        let apres = null;
+        if (req.query.apres !== undefined) {
+            apres = decoderCurseur(req.query.apres);
+            if (!apres) {
+                res.status(400).json({ error: "Curseur apres invalide." });
+                return;
+            }
         }
 
         try {
@@ -340,24 +396,28 @@ export function createApp({ db }) {
             }
 
             const filter = { ruche_id: req.params.id };
-            const [total, items] = await Promise.all([
-                inspections.countDocuments(filter),
-                inspections.find(filter)
-                    .sort({ date: -1, _id: -1 })
-                    .skip((page - 1) * limit)
-                    .limit(limit)
-                    .toArray()
-            ]);
-            const totalPages = Math.ceil(total / limit);
+            if (apres) {
+                // Strictement « après » le dernier élément de la page précédente,
+                // dans l'ordre (date décroissante, puis _id décroissant).
+                filter.$or = [
+                    { date: { $lt: apres.date } },
+                    { date: apres.date, _id: { $lt: apres.id } }
+                ];
+            }
+
+            // On lit un élément de plus que demandé pour savoir s'il existe une suite.
+            const lus = await inspections.find(filter)
+                .sort({ date: -1, _id: -1 })
+                .limit(limit + 1)
+                .toArray();
+            const items = lus.slice(0, limit);
+            const dernier = items.at(-1);
 
             res.status(200).json({
                 items: items.map(serializeInspection),
                 pagination: {
-                    page,
                     limit,
-                    total,
-                    totalPages,
-                    nextPage: page < totalPages ? page + 1 : null
+                    suivant: lus.length > limit ? encoderCurseur(dernier) : null
                 }
             });
         } catch (error) {

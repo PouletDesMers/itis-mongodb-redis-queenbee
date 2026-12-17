@@ -30,7 +30,7 @@ tags:
   - name: Inspections
     description: Saisie, synchronisation hors connexion et lecture des inspections (J2-05, J2-06, J2-09)
   - name: Ruches
-    description: Inspections d'une ruche, paginées
+    description: Inspections d'une ruche, pagination par curseur (J2-07)
   - name: Supervision
     description: État de l'API et de MongoDB
 
@@ -279,7 +279,16 @@ paths:
   /ruches/{id}/inspections:
     get:
       tags: [Ruches]
-      summary: Lister les inspections d'une ruche (plus récentes d'abord, paginé)
+      summary: Lister les inspections d'une ruche (plus récentes d'abord, pagination par curseur)
+      description: |
+        **Pagination par curseur (J2-07).** Première page : sans `apres`.
+        Pour la page suivante, recopier `pagination.suivant` dans `apres`.
+        `suivant` vaut `null` sur la dernière page.
+
+        Contrairement à une pagination par numéro de page (`skip`), le coût reste
+        le même quelle que soit la page (20 clés d'index lues à la page 450, contre
+        9 000 avec `skip`), et une inspection ajoutée entre deux pages ne provoque
+        ni doublon ni saut.
       parameters:
         - name: id
           in: path
@@ -287,12 +296,15 @@ paths:
           description: Code de la ruche
           schema: { type: string }
           example: RU-0142
-        - name: page
-          in: query
-          schema: { type: integer, minimum: 1, default: 1 }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          example: 2
+        - name: apres
+          in: query
+          required: false
+          description: Curseur opaque renvoyé dans `pagination.suivant` par la page précédente
+          schema: { type: string }
       responses:
         "200":
           description: Une page d'inspections, triées par date puis _id décroissants
@@ -307,13 +319,14 @@ paths:
                   pagination:
                     type: object
                     properties:
-                      page: { type: integer, example: 1 }
                       limit: { type: integer, example: 2 }
-                      total: { type: integer, example: 3 }
-                      totalPages: { type: integer, example: 2 }
-                      nextPage: { type: integer, nullable: true, example: 2 }
+                      suivant:
+                        type: string
+                        nullable: true
+                        description: Curseur de la page suivante (null si dernière page)
+                        example: eyJkIjoiMjAyNi0xMi0xNlQwOTowMDowMC4wMDBaIiwiaSI6IjZiMjI1MmJjYTI5ZjMyZTVmZDQ4YWM3ZCJ9
         "400":
-          description: page ou limit invalide (limit doit être entre 1 et 100)
+          description: limit invalide (1 à 100), curseur invalide, ou paramètre page (remplacé par le curseur)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Erreur" }

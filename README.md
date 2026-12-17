@@ -46,6 +46,32 @@ de l'inspection de démonstration Swagger.
 | Reconstruire l'API après une modification du code | `docker compose up -d --build` |
 | Tout arrêter (données conservées) | `docker compose down` |
 
+## Équipe et répartition
+
+| Rôle | Tâches J2 | Livrables |
+|---|---|---|
+| Membre 1 · Architecte données | J2-01, J2-02 | `mongo/pipelines_j2.js`, explain commentés |
+| Membre 2 · Responsable API | J2-04, J2-05 | `api/` (routes, tests, Swagger), preuve d'injection |
+| Membre 3 · Responsable Perfs & Sync | J2-06, J2-07 | idempotence et conflits, `scripts/simulate_sync.js`, pagination par curseur |
+| Membre 4 · Responsable Gouvernance | J2-03, J2-08, J2-09 | `mongo/schemas/`, `scripts/backup.sh`, `docs/dictionnaire.md` |
+
+## Résultats principaux (jours 1 et 2)
+
+| Sujet | Résultat mesuré |
+|---|---|
+| Index (J1-07) | mesures d'une ruche : 115 210 documents lus sans index → **3** avec l'index composé |
+| Ordre des étapes (J2-02) | filtrer avant de regrouper : 115 210 → **38 400** mesures traitées (89 → 55 ms) |
+| Rapport par site (J2-01 c) | 8 sites en 107 ms ; un seul site en **34 ms** (filtre en tête) |
+| Schéma (J2-03) | 115 210 mesures conformes ; **9 documents invalides refusés** |
+| Injection (J2-04) | route vulnérable : connexion sans mot de passe ; route corrigée : **400** |
+| API (J2-05) | 201 / 200 rejeu / 400 / 404 / 409 ; **11 tests sur 11** |
+| Hors connexion (J2-06) | deux téléphones concurrents fusionnés sans perte ; simulation **14 OK** |
+| Pagination (J2-07) | page 450 : `skip` lit 9 000 entrées, le curseur **20** ; aucun doublon |
+| Sauvegarde (J2-08) | **115 633 documents avant et après** restauration |
+| Traçabilité (J2-09) | auteur pseudonyme, origine, dates ; journal des refus sans contenu, purgé à 90 jours |
+
+Synthèse pour l'oral : [`presentation/synthese_j1_j2.md`](presentation/synthese_j1_j2.md).
+
 Les sections suivantes décrivent l'environnement fourni à l'origine et les
 scripts de preuve, utiles pour rejouer chaque mesure à la main.
 
@@ -423,9 +449,11 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
 
 | Réf. | Commande | Preuve |
 |---|---|---|
-| J2-01, J2-02 | `docker exec -i queenbee-mongodb mongosh queenbee --quiet < mongo/pipelines_j2.js` | [`docs/preuve_j2-01_j2-02.md`](docs/preuve_j2-01_j2-02.md) |
+| J2-01, J2-02 | `docker cp mongo/pipelines_j2.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/p.js` | [`docs/preuve_j2-01_j2-02.md`](docs/preuve_j2-01_j2-02.md) |
 | J2-03 | `./scripts/appliquer_schemas.sh` | [`docs/preuve_j2-03.md`](docs/preuve_j2-03.md) |
 | J2-04, J2-05 | `cd api ; npm test` et `node demo/injection_login.js` | [`docs/preuve_j2-04_j2-05.md`](docs/preuve_j2-04_j2-05.md) |
+| J2-06 | `node scripts/simulate_sync.js` (API démarrée) | [`docs/regle_conflits.md`](docs/regle_conflits.md), [`docs/preuve_j2-06.txt`](docs/preuve_j2-06.txt) |
+| J2-07 | `docker cp mongo/pagination_j2-07.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh --quiet --file /tmp/p.js` | [`docs/preuve_j2-07.md`](docs/preuve_j2-07.md) |
 | J2-08 | `./scripts/backup.sh` | [`docs/preuve_j2-08.md`](docs/preuve_j2-08.md) |
 | J2-09 | `mongo/indicateur_rejets.js` | [`docs/preuve_j2-09.md`](docs/preuve_j2-09.md), [`docs/dictionnaire.md`](docs/dictionnaire.md) |
 

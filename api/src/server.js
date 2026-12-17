@@ -22,6 +22,17 @@ async function start() {
         { unique: true, sparse: true, name: "client_uuid_unique" }
     );
 
+    // J2-07 - Pagination par curseur : index composé (ruche, date, _id) pour la
+    // liste d'une ruche, et { date: -1, _id: -1 } pour le fil global des inspections.
+    await db.collection("inspections").createIndex(
+        { ruche_id: 1, date: -1, _id: -1 },
+        { name: "ruche_date_id" }
+    );
+    await db.collection("inspections").createIndex(
+        { date: -1, _id: -1 },
+        { name: "date_id" }
+    );
+
     // J2-09 - Rétention du journal des rejets : 90 jours, purge automatique (TTL).
     await db.collection("rejets").createIndex(
         { date: 1 },
