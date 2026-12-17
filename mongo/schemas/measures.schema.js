@@ -18,11 +18,15 @@ const measuresSchema = {
                 bsonType: "date",
                 description: "Horodatage BSON Date (jamais une chaîne)"
             },
+            // Bornes absolues pour TOUS les sites QueenBee (Afrique de l'Ouest et
+            // centrale, climat tropical) : aucune ruche n'y descend à 0 °C, et la cire
+            // fond vers 60 °C. Le contrôle fin (site + mois) est fait par l'API avec
+            // le référentiel sites_ref (mongo/referentiel_sites.js).
             temperature: {
                 bsonType: ["double", "int", "long", "decimal"],
-                minimum: -20,
-                maximum: 70,
-                description: "Température interne en °C, entre -20 et 70"
+                minimum: 0,
+                maximum: 60,
+                description: "Température interne en °C, entre 0 et 60"
             },
             humidite: {
                 bsonType: ["double", "int", "long", "decimal"],

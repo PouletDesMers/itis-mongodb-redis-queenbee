@@ -118,6 +118,24 @@ Méthode classique : « sauter les 8 980 premières inspections, puis en donner 
 | **Traçabilité** : chaque inspection garde son auteur, son origine, sa date de création et de modification | « Qui a fait quoi, quand, d'où » est enregistré dans chaque document |
 | **Journal des refus** : chaque saisie refusée est notée, avec son motif | **Sans** le contenu ni l'adresse IP (minimisation), effacé automatiquement après 90 jours ; un indicateur calcule le taux de rejet |
 
+### Des données possibles, logiques et sans doublon
+
+Même fictives, nos données doivent rester **vraisemblables**. Une valeur peut être bien écrite et pourtant impossible : -2 °C dans une ruche au Sénégal en décembre, c'est un nombre valide, mais cela n'arrive jamais.
+
+| Ce qu'on envoie | Ce que répond l'API |
+|---|---|
+| -2 °C à Kolda (Sénégal) en décembre | **refusé** : « minimum plausible 9 °C ». Chaque site a son minimum, **mois par mois** (10 °C est possible à Kolda en janvier, pas en juillet) |
+| 35 °C puis 22 °C un quart d'heure plus tard | **refusé** : saut impossible, capteur défaillant |
+| Un varroa à 8 sur 10 avec une ruche déclarée « en bon état » | **refusé** : contradictoire |
+| Une inspection datée de 2030 | **refusée** |
+| La même mesure envoyée deux fois | enregistrée **une seule fois** |
+| Une autre valeur pour la même ruche au même instant | **refusée** : doublon |
+| La même inspection recopiée sous un autre identifiant | **refusée** : doublon |
+
+- **Trois niveaux** : l'API explique le refus (« impossible à Kolda en décembre »). MongoDB refuse lui-même les doublons et les valeurs absurdes, même pour un script qui passerait à côté de l'API. Enfin, un audit relit **toute la base** à chaque démarrage.
+- **Résultat de l'audit** : sur 115 210 mesures et 411 ruches, **0 doublon, 0 valeur impossible**. Il signale 2 données du jeu de départ datées du lendemain.
+- **Choix assumé** : une ruche « hors service » peut encore être inspectée, car c'est une ruche **en maintenance**. La refuser aurait produit de fausses alertes.
+
 ---
 
 ## 5. Nos 3 décisions de gouvernance (jours 1 et 2)
@@ -153,6 +171,7 @@ Vérifier si besoin avec `docker compose ps -a` : `api` doit être `healthy` et 
 4. `injection` → **400**.
 5. *(si le temps le permet)* route `PUT /inspections/{id}`, `id` = `5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb` :
    `telephone_A` → **200**, version 2, critique · puis `telephone_B` → **200**, `"fusion": true`, version 3, 5 observations.
+6. **Cohérence**, route `POST /mesures` : `valide` → **201** · `moins_2_degres_kolda` → **422** « -2 °C est impossible… minimum plausible 9 °C » · `doublon` → **409**.
 
 En secours, si la démonstration ne marche pas, montrer les captures d'écran de ces réponses.
 Pour rejouer la démonstration depuis le début : `docker compose up -d` (l'inspection de démonstration est remise à zéro).
@@ -181,3 +200,4 @@ Pour rejouer la démonstration depuis le début : `docker compose up -d` (l'insp
 | Pagination par curseur | `docs/preuve_j2-07.md` |
 | Sauvegarde | `docs/preuve_j2-08.md` |
 | Traçabilité, dictionnaire | `docs/preuve_j2-09.md`, `docs/dictionnaire.md` |
+| Cohérence des données, doublons | `docs/controle_coherence.md` |

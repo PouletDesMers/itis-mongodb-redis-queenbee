@@ -205,3 +205,46 @@ export function validateInspectionUpdate(body) {
         }
     };
 }
+// Mesure capteur (POST /mesures) : contrôle de FORME uniquement.
+// La plausibilité (site, mois, mesures voisines) est vérifiée dans coherence.js.
+const RUCHE_PATTERN = /^RU-[0-9]{4}$/;
+
+function nombre(value) {
+    return typeof value === "number" && Number.isFinite(value);
+}
+
+export function validateMesure(body) {
+    if (!isRecord(body)) {
+        return { error: "Le corps de la requête doit être un objet JSON." };
+    }
+    if (hasUnsafeKeys(body)) {
+        return { error: "Les clés commençant par $ ou contenant un point sont interdites." };
+    }
+    if (!hasOnlyKeys(body, ["ruche_id", "date", "temperature", "humidite", "poids_kg"])) {
+        return { error: "Le corps contient un champ non autorisé." };
+    }
+    if (typeof body.ruche_id !== "string" || !RUCHE_PATTERN.test(body.ruche_id)) {
+        return { error: "ruche_id doit être un code de ruche de la forme RU-0000." };
+    }
+    if (typeof body.date !== "string" || Number.isNaN(Date.parse(body.date))) {
+        return { error: "date doit être une date ISO valide." };
+    }
+    if (!nombre(body.temperature)) {
+        return { error: "temperature doit être un nombre (°C)." };
+    }
+    if (!nombre(body.humidite) || body.humidite < 0 || body.humidite > 100) {
+        return { error: "humidite doit être un nombre entre 0 et 100 (%)." };
+    }
+    if (!nombre(body.poids_kg) || body.poids_kg <= 0) {
+        return { error: "poids_kg doit être un nombre strictement positif." };
+    }
+    return {
+        value: {
+            ruche_id: body.ruche_id,
+            date: new Date(body.date),
+            temperature: body.temperature,
+            humidite: body.humidite,
+            poids_kg: body.poids_kg
+        }
+    };
+}

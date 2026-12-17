@@ -27,7 +27,7 @@
 |---|---|
 | `ruche_id` | chaîne, motif `^RU-[0-9]{4}$`, **obligatoire** |
 | `date` | BSON Date (une chaîne est refusée), **obligatoire** |
-| `temperature` | nombre de -20 à 70 °C, **obligatoire** |
+| `temperature` | nombre de 0 à 60 °C, **obligatoire** (bornes resserrées lors du contrôle de cohérence : aucun site QueenBee n'atteint 0 °C) |
 | `humidite` | nombre de 0 à 100 %, **obligatoire** |
 | `poids_kg` | nombre **strictement positif** (`minimum: 0, exclusiveMinimum: true`), 200 kg au plus, **obligatoire** |
 
@@ -90,6 +90,6 @@ L'API ([`api/src/validation.js`](../api/src/validation.js)) applique les mêmes 
 
 ## Limites
 
-- Les bornes de température (-20 à 70 °C) sont larges et choisies par le groupe ; à affiner avec le métier.
+- Les bornes de température du schéma (0 à 60 °C) sont absolues, valables pour tous les sites. Le contrôle fin, par site et par mois, est fait par l'API avec le référentiel `sites_ref` : voir [`controle_coherence.md`](controle_coherence.md). Un schéma `hives` a aussi été ajouté.
 - Le schéma ne vérifie pas que `ruche_id` existe dans `hives` : MongoDB n'a pas de clé étrangère. C'est l'API qui le contrôle (réponse `404`).
 - Un écrivain qui a le privilège `bypassDocumentValidation` peut contourner le schéma : le compte applicatif ne doit pas l'avoir (fiche de gouvernance, axe 5).

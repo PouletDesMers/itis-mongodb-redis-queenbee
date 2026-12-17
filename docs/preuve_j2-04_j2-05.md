@@ -120,7 +120,7 @@ Réponse 201 (extrait) :
 
 ### Tests automatiques
 
-`npm test` (depuis `api/`) crée une base `queenbee_api_test_*` isolée et la supprime à la fin. Résultat : **11 tests sur 11**.
+`npm test` (depuis `api/`) crée une base `queenbee_api_test_*` isolée et la supprime à la fin. Résultat : **16 tests sur 16** (les 5 derniers viennent du contrôle de cohérence, voir [controle_coherence.md](controle_coherence.md)).
 
 ```
 ✔ crée une inspection, relit par id et rejoue un POST idempotent
@@ -134,7 +134,12 @@ Réponse 201 (extrait) :
 ✔ sert la documentation Swagger et le contrat OpenAPI
 ✔ pagine par curseur (date, _id) sans doublon ni saut (J2-07)
 ✔ refuse un curseur invalide et l'ancienne pagination par page
-ℹ pass 11 · fail 0
+✔ refuse une inspection incohérente (422) : futur, trop ancienne, varroa contradictoire
+✔ refuse le doublon d'une inspection envoyée avec un autre client_uuid (409)
+✔ accepte une mesure plausible, rejoue sans doublon et refuse un doublon différent
+✔ refuse une mesure impossible dans son contexte (422)
+✔ tient compte de la saison : 10 °C possible à Kolda en janvier, pas en juillet
+ℹ pass 16 · fail 0
 ```
 
 ### Limites

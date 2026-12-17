@@ -2,7 +2,9 @@
 
 > Mis à jour au jour 2 (J2-09) : champs d'idempotence et de traçabilité des
 > inspections, collection `rejets`, règles de qualité appliquées par le schéma
-> JSON (J2-03) et par l'API.
+> JSON (J2-03) et par l'API. Puis contrôle de cohérence : collection `sites_ref`,
+> doublons impossibles, règles de plausibilité (voir
+> [`controle_coherence.md`](controle_coherence.md)).
 
 Les données d'exemple sont synthétiques. Les champs `_id` sont générés par
 MongoDB. Le générateur J1 utilise une graine fixe pour ses valeurs, et une
@@ -49,11 +51,25 @@ période de trois jours calculée relativement au jour UTC de son exécution.
 | Champ | Type BSON | Obligatoire | Description et exemple | Sensibilité |
 |---|---|---:|---|---|
 | `_id` | ObjectId | Oui (généré) | Identifiant technique MongoDB. | Interne |
-| `ruche_id` | String | Oui | Référence à `hives.code`, ex. `RU-0142`. | Interne |
+| `ruche_id` | String | Oui | Référence à `hives.code`, ex. `RU-0142`. Avec `date` : **unique** (index `ruche_id_1_date_-1`), une seule mesure par ruche et par instant. | Interne |
 | `date` | Date | Oui | Date et heure de la mesure. | Interne |
-| `temperature` | Number (entier ou décimal) | Oui | Température en degrés Celsius, ex. `34.5`. | Interne |
+| `temperature` | Number (entier ou décimal) | Oui | Température intérieure en degrés Celsius, ex. `34.5`. De 0 à 60 °C (schéma), et au-dessus du minimum plausible du site pour le mois (API). | Interne |
 | `humidite` | Number (entier ou décimal) | Oui | Humidité en pourcentage, ex. `65`. | Interne |
 | `poids_kg` | Number (entier ou décimal) | Oui | Poids mesuré en kilogrammes, ex. `28.4`. | Interne |
+
+## `sites_ref` (référentiel climatique des sites, contrôle de cohérence)
+
+Copie en MongoDB du référentiel des sites (la source reste PostgreSQL dans le
+cahier des charges commun). Chargée par `mongo/referentiel_sites.js`.
+
+| Champ | Type BSON | Obligatoire | Description et exemple | Sensibilité |
+|---|---|---:|---|---|
+| `_id` | String | Oui | Nom du site, égal à `hives.site`, ex. `Kolda-03`. | Interne |
+| `pays` | String | Oui | Ex. `Sénégal`. | Public |
+| `centre` | Object (GeoJSON `Point`) | Oui | Centre du site ; une ruche du site doit être à moins de `rayon_km`. | Interne |
+| `rayon_km` | Int | Oui | Ex. `25`. | Interne |
+| `temperature_min_par_mois` | Array\<Int\> (12) | Oui | Minimum plausible dans une ruche, de janvier à décembre, ex. Kolda `[9, 11, …, 9]`. | Public |
+| `temperature_max_ruche` | Int | Oui | Maximum plausible, `50`. | Public |
 
 ## `rejets` (journal des documents refusés, J2-09)
 
@@ -67,8 +83,8 @@ personnelles), ni adresse IP.
 | `_id` | ObjectId | Oui (généré) | Identifiant technique. | Interne |
 | `date` | Date | Oui | Date du refus ; porte l'index TTL. | Interne |
 | `route` | String | Oui | Route appelée, ex. `POST /inspections`. | Interne |
-| `code_http` | Int | Oui | Code renvoyé : `400` (entrée invalide ou schéma), `404` (ruche inconnue), `409` (conflit d'idempotence). | Interne |
-| `motif` | String | Oui | Raison du refus, ex. `Ruche introuvable.` | Interne |
+| `code_http` | Int | Oui | Code renvoyé : `400` (entrée invalide ou schéma), `404` (ruche inconnue), `409` (conflit d'idempotence ou doublon), `422` (donnée incohérente). | Interne |
+| `motif` | String | Oui | Raison du refus, ex. `Ruche introuvable.` ; pour un `422`, préfixé par la règle, ex. `TEMPERATURE_IMPOSSIBLE : …`. | Interne |
 | `champs_recus` | Array\<String\> | Oui | Noms des champs reçus (20 max), sans leurs valeurs. | Interne |
 | `client_uuid` | String | Non | UUID reçu s'il est une chaîne de 36 caractères max. | Interne |
 | `ruche_id` | String | Non | Code de ruche reçu s'il est une chaîne (jamais un objet d'opérateur). | Interne |
@@ -78,7 +94,12 @@ personnelles), ni adresse IP.
 | Règle | Où elle est codée | Effet |
 |---|---|---|
 | Champs obligatoires, types BSON, `date` en BSON Date | Schéma JSON (`mongo/schemas/*.schema.js`), `collMod` en `strict` / `error` | Insertion ou mise à jour refusée (code 121) |
-| `temperature` entre -20 et 70 °C, `humidite` entre 0 et 100 %, `poids_kg` > 0 et ≤ 200 | Schéma `measures` | Refus des valeurs physiquement impossibles |
+| `temperature` entre 0 et 60 °C (aucun site QueenBee n'atteint 0 °C), `humidite` entre 0 et 100 %, `poids_kg` > 0 et ≤ 200 | Schéma `measures` | Refus des valeurs physiquement impossibles |
+| Ruche : code `RU-0000`, site, `actif` booléen, position `[longitude, latitude]` dans les bornes | Schéma `hives` | Refus (code 121) |
+| **Pas de doublon** : une mesure par ruche et par instant ; un code par ruche ; un `client_uuid` par inspection | Index uniques `ruche_id_1_date_-1`, `code_unique`, `client_uuid_unique` | Refus (code 11000), même par un script ; l'API répond `200` (rejeu identique) ou `409 DOUBLON` |
+| Même inspection (ruche, date, état, observations) sous un autre `client_uuid` | `api/src/app.js` | Refus (409 `DOUBLON`) |
+| **Plausibilité** : température possible pour le site et le mois, pas de saut de plus de 10 °C ou 20 kg en une heure, poids de 5 à 150 kg, date ni future ni trop ancienne, varroa ≥ 7/10 incompatible avec l'état « bon » | `api/src/coherence.js` + référentiel `sites_ref` | Refus (422) avec le nom de la règle |
+| Toute la base relue avec les mêmes règles | `mongo/controle_coherence.js`, à chaque `docker compose up` | Rapport d'anomalies |
 | `etat` ∈ {bon, surveillance, critique} ; `observations[].type` ∈ {couvain, varroa, note} ; varroa 0–10 ; pas de champ inconnu dans une observation | Schéma `inspections` + `api/src/validation.js` | Refus (400) |
 | Pas de clé commençant par `$` ou contenant `.` ; types contrôlés | `api/src/validation.js` | Refus (400) avant toute requête : protection contre l'injection (J2-04) |
 | Ruche existante (`ruche_id` = un `hives.code`) | `api/src/app.js` | Refus (404) |
