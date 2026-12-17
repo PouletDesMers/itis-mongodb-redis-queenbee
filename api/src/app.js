@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import express from "express";
 import { ObjectId } from "mongodb";
-//import { validateInspection } from "./validation.js";
-// J2-06 (Membre 3) : MODIFIE - ajout de validateInspectionUpdate et isValidUuid
+import swaggerUi from "swagger-ui-express";
+import { parse as parseYaml } from "yaml";
+// J2-06 (Membre 3) : ajout de validateInspectionUpdate et isValidUuid
 import { validateInspection, validateInspectionUpdate, isValidUuid } from "./validation.js";
 
 function sameInspection(existing, requested) {
@@ -41,6 +43,9 @@ async function journaliserRejet(rejets, req, codeHttp, motif) {
         console.error("Journal des rejets indisponible :", error.message);
     }
 }
+
+// Documentation OpenAPI (Swagger), lue une fois au chargement du module.
+const openapi = parseYaml(readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"));
 
 function parsePositiveInteger(value, fallback, maximum) {
     if (value === undefined) {
@@ -121,6 +126,16 @@ export function createApp({ db }) {
 
     app.disable("x-powered-by");
     app.use(express.json({ limit: "100kb", strict: true }));
+
+    // Swagger UI : http://127.0.0.1:3000/docs (contrat brut : /openapi.json)
+    app.get("/openapi.json", (req, res) => res.json(openapi));
+    // La page Swagger charge le contrat depuis /openapi.json au lieu de l'embarquer :
+    // swagger-ui-express insère le document avec String.replace, qui interprète
+    // les séquences $` $' $& du texte et rendait la page blanche.
+    app.use("/docs", swaggerUi.serve, swaggerUi.setup(null, {
+        customSiteTitle: "API QueenBee",
+        swaggerOptions: { url: "/openapi.json", tryItOutEnabled: true }
+    }));
 
     app.get("/health", async (req, res, next) => {
         try {

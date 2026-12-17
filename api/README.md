@@ -6,6 +6,11 @@ n'accepte jamais un filtre MongoDB fourni par le client.
 
 ## Démarrer
 
+**Avec Docker (recommandé)**, depuis la racine du dépôt : `docker compose up -d --build`,
+puis http://127.0.0.1:3000/docs. La base est préparée automatiquement.
+
+**Sans Docker** (développement) :
+
 À la racine du dépôt, démarrer MongoDB si nécessaire :
 
 ```powershell
@@ -21,6 +26,14 @@ npm.cmd start
 
 L'API écoute uniquement sur `127.0.0.1:3000`. Les paramètres facultatifs sont
 `PORT`, `MONGODB_URI` et `MONGODB_DB` ; voir [`.env.example`](.env.example).
+
+## Documentation Swagger
+
+Une fois l'API lancée, ouvrir **http://127.0.0.1:3000/docs** : toutes les routes,
+les règles de validation et des exemples prêts à envoyer (`valide`, `conflit`,
+`injection`, `invalide`, `ruche_inconnue`) avec **Try it out → Execute**.
+Le contrat est dans [`openapi.yaml`](openapi.yaml), et servi brut sur
+`/openapi.json` (importable dans Postman).
 
 ## Contrat HTTP
 

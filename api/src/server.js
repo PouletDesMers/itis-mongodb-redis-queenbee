@@ -6,6 +6,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("PORT doit être un port TCP valide.");
 }
 
+// 127.0.0.1 par défaut (lancement local) ; 0.0.0.0 dans le conteneur Docker,
+// où l'accès est limité par le port publié sur 127.0.0.1 (docker-compose.yml).
+const host = process.env.HOST ?? "127.0.0.1";
 const mongoUri = process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27017";
 const databaseName = process.env.MONGODB_DB ?? "queenbee";
 const client = new MongoClient(mongoUri, { maxPoolSize: 10 });
@@ -32,8 +35,8 @@ async function start() {
     );
 
     const app = createApp({ db });
-    const server = app.listen(port, "127.0.0.1", () => {
-        console.log(`QueenBee API en écoute sur http://127.0.0.1:${port}`);
+    const server = app.listen(port, host, () => {
+        console.log(`QueenBee API en écoute sur http://127.0.0.1:${port} (Swagger : http://127.0.0.1:${port}/docs)`);
         console.log(`MongoDB : ${databaseName}`);
     });
 

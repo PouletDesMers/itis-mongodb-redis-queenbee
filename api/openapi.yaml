@@ -1,0 +1,413 @@
+openapi: 3.0.3
+info:
+  title: API d'inspections QueenBee
+  version: 1.0.0
+  description: |
+    API du TP fil rouge QueenBee (ITIS Évry, Mastère 1) — **jour 2**.
+
+    Elle enregistre les **inspections de ruches saisies sur le terrain**, y compris
+    hors connexion, et les relit. Elle est branchée sur MongoDB (pilote natif,
+    un seul client partagé avec un pool de 10 connexions).
+
+    **Ce que l'API garantit**
+    - **Idempotence** : l'application terrain génère un `client_uuid`. Renvoyer la même
+      inspection (après une coupure réseau) ne crée jamais de doublon → `200`.
+      Le même UUID avec un contenu différent est un conflit → `409`.
+    - **Validation** : types, valeurs autorisées et bornes contrôlés avant toute écriture
+      → `400`. Le schéma JSON de MongoDB (J2-03) refait le contrôle en dernier rempart.
+    - **Protection contre l'injection** : toute clé commençant par un dollar (ex. `$ne`) ou contenant un point
+      est refusée (ex. `{"$ne": null}`) → `400`.
+    - **Traçabilité** : chaque inspection reçoit `auteur`, `origine`, `cree_le`,
+      `modifie_le`, `version`. Chaque refus est journalisé (collection `rejets`,
+      sans le corps brut, conservé 90 jours).
+
+    Pour essayer : ouvrir une route, cliquer **Try it out**, puis **Execute**.
+    Les ruches `RU-0142`, `RU-0143` et `RU-0500` à `RU-0899` existent dans la base.
+servers:
+  - url: http://127.0.0.1:3000
+    description: API locale (n'écoute que sur 127.0.0.1)
+tags:
+  - name: Inspections
+    description: Saisie, synchronisation hors connexion et lecture des inspections (J2-05, J2-06, J2-09)
+  - name: Ruches
+    description: Inspections d'une ruche, paginées
+  - name: Supervision
+    description: État de l'API et de MongoDB
+
+paths:
+  /health:
+    get:
+      tags: [Supervision]
+      summary: Vérifier que l'API et MongoDB répondent
+      responses:
+        "200":
+          description: API et MongoDB opérationnelles
+          content:
+            application/json:
+              example: { status: ok }
+
+  /inspections:
+    post:
+      tags: [Inspections]
+      summary: Enregistrer une inspection (écriture idempotente)
+      description: |
+        Rejouer **exactement** la même requête renvoie `200` et la même inspection
+        (aucun doublon). Changer le contenu en gardant le `client_uuid` renvoie `409`.
+        Pour créer une nouvelle inspection, changer le `client_uuid`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InspectionSaisie" }
+            examples:
+              valide:
+                summary: Inspection valide (201 la 1re fois, 200 ensuite)
+                value:
+                  client_uuid: 5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  auteur: u-1042
+                  origine: app_terrain
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: bon
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 2, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+              conflit:
+                summary: Même client_uuid, contenu différent (409)
+                value:
+                  client_uuid: 5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  auteur: u-1042
+                  origine: app_terrain
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: critique
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 2, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+              injection:
+                summary: Tentative d'injection {"$ne":null} (400)
+                value:
+                  client_uuid: 6e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: { $ne: null }
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: bon
+                  observations: []
+              invalide:
+                summary: Valeurs hors règles (400)
+                value:
+                  client_uuid: 8e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: inconnu
+                  observations: [{ type: varroa, niveau: 15 }]
+              ruche_inconnue:
+                summary: Ruche absente du référentiel (404)
+                value:
+                  client_uuid: 7e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-9999
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: bon
+                  observations: []
+      responses:
+        "201":
+          description: Inspection créée
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReponseEcriture" }
+              example:
+                replayed: false
+                inspection:
+                  _id: 6b23f1480c960e33e810162a
+                  client_uuid: 5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: bon
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 2, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+                  auteur: u-1042
+                  origine: app_terrain
+                  version: 1
+                  cree_le: "2026-12-17T14:27:20.644Z"
+                  modifie_le: "2026-12-17T14:27:20.644Z"
+        "200":
+          description: Requête rejouée (même client_uuid, même contenu) — aucun doublon créé
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReponseEcriture" }
+        "400":
+          description: Entrée invalide, opérateur MongoDB interdit, ou document refusé par le schéma
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example: { error: "Les clés commençant par $ ou contenant un point sont interdites." }
+        "404":
+          description: La ruche n'existe pas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example: { error: Ruche introuvable. }
+        "409":
+          description: Le client_uuid est déjà utilisé par une inspection différente
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example:
+                error: Une inspection différente utilise déjà ce client_uuid.
+                code: IDEMPOTENCY_CONFLICT
+
+  /inspections/{id}:
+    get:
+      tags: [Inspections]
+      summary: Lire une inspection par son identifiant MongoDB
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ObjectId (24 caractères hexadécimaux), renvoyé par le POST dans `inspection._id`
+          schema: { type: string, pattern: "^[0-9a-fA-F]{24}$" }
+          example: 6b23f1480c960e33e810162a
+      responses:
+        "200":
+          description: Inspection trouvée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inspection: { $ref: "#/components/schemas/Inspection" }
+        "400":
+          description: Identifiant mal formé
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example: { error: "L'identifiant doit être un ObjectId valide." }
+        "404":
+          description: Aucune inspection avec cet identifiant
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+
+    put:
+      tags: [Inspections]
+      summary: Synchroniser une modification faite hors connexion (J2-06)
+      description: |
+        Ici `id` est le **client_uuid** de l'inspection (pas l'ObjectId).
+        Le client envoie la `version` sur laquelle il a travaillé hors ligne.
+
+        - La base est toujours dans cette version → modification appliquée, `version` + 1 (`fusion: false`).
+        - Un autre téléphone est passé avant → **conflit détecté et résolu par fusion** :
+          union des observations (rien n'est perdu), l'état **le plus grave** est gardé,
+          `version` + 1, résolution tracée dans `derniere_resolution` (`fusion: true`).
+        - La même modification renvoyée → rien n'est réécrit (`replayed: true`).
+
+        Seuls `version`, `etat` et `observations` sont modifiables.
+        Pour la démonstration : créer d'abord l'inspection avec l'exemple `valide` du POST.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: client_uuid de l'inspection
+          schema: { type: string, format: uuid }
+          example: 5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InspectionModification" }
+            examples:
+              telephone_A:
+                summary: "Téléphone A, parti de la v1 : passe en critique (varroa 6)"
+                value:
+                  version: 1
+                  etat: critique
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 6, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+              telephone_B:
+                summary: "Téléphone B, lui aussi parti de la v1 : ajoute une note (conflit → fusion)"
+                value:
+                  version: 1
+                  etat: surveillance
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 2, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+                    - { type: note, texte: Frelons observes pres de la ruche. }
+              version_inconnue:
+                summary: Version qui n'existe pas sur le serveur (409)
+                value:
+                  version: 99
+                  etat: bon
+                  observations: []
+      responses:
+        "200":
+          description: Modification appliquée, fusionnée, ou rejeu sans effet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fusion: { type: boolean, description: "true si un conflit a été résolu par fusion" }
+                  replayed: { type: boolean }
+                  inspection: { $ref: "#/components/schemas/Inspection" }
+        "400":
+          description: UUID ou corps invalide (champ non modifiable, valeur interdite, opérateur $)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "404":
+          description: Aucune inspection avec ce client_uuid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "409":
+          description: Version inconnue du serveur (VERSION_INCONNUE) ou trop d'écritures concurrentes (VERSION_CONFLICT)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example:
+                error: Version inconnue du serveur.
+                code: VERSION_INCONNUE
+                version_envoyee: 99
+                version_serveur: 1
+
+  /ruches/{id}/inspections:
+    get:
+      tags: [Ruches]
+      summary: Lister les inspections d'une ruche (plus récentes d'abord, paginé)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Code de la ruche
+          schema: { type: string }
+          example: RU-0142
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Une page d'inspections, triées par date puis _id décroissants
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Inspection" }
+                  pagination:
+                    type: object
+                    properties:
+                      page: { type: integer, example: 1 }
+                      limit: { type: integer, example: 2 }
+                      total: { type: integer, example: 3 }
+                      totalPages: { type: integer, example: 2 }
+                      nextPage: { type: integer, nullable: true, example: 2 }
+        "400":
+          description: page ou limit invalide (limit doit être entre 1 et 100)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "404":
+          description: Ruche inconnue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+
+components:
+  schemas:
+    Observation:
+      type: object
+      required: [type]
+      additionalProperties: false
+      description: |
+        Une observation de terrain, imbriquée dans l'inspection.
+        Champs selon le type — couvain : `etat` · varroa : `niveau` (0 à 10) et `photos` · note : `texte`.
+      properties:
+        type: { type: string, enum: [couvain, varroa, note] }
+        etat: { type: string, maxLength: 100, example: compact }
+        niveau: { type: integer, minimum: 0, maximum: 10, example: 2 }
+        photos:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 255 }
+          example: [varroa_0142.jpg]
+        texte: { type: string, maxLength: 2000, example: Activite normale. }
+
+    InspectionSaisie:
+      type: object
+      additionalProperties: false
+      required: [client_uuid, ruche_id, date, etat, observations]
+      properties:
+        client_uuid:
+          type: string
+          format: uuid
+          description: Généré par l'application terrain ; clé d'idempotence
+        ruche_id: { type: string, maxLength: 50, example: RU-0142, description: "Code d'une ruche existante" }
+        date: { type: string, format: date-time, description: Moment de la visite }
+        etat: { type: string, enum: [bon, surveillance, critique] }
+        observations:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Observation" }
+        auteur:
+          type: string
+          pattern: "^u-[0-9a-z]{1,32}$"
+          default: u-anonyme
+          description: Identifiant **pseudonyme** de l'auteur (jamais un nom ni un e-mail)
+        origine:
+          type: string
+          enum: [app_terrain, api]
+          default: api
+          description: Canal de saisie
+
+    Inspection:
+      allOf:
+        - $ref: "#/components/schemas/InspectionSaisie"
+        - type: object
+          properties:
+            _id: { type: string, example: 6b23f1480c960e33e810162a }
+            version: { type: integer, example: 1 }
+            derniere_resolution:
+              type: object
+              description: Présent après une fusion de conflit (J2-06)
+              properties:
+                regle: { type: string, example: fusion }
+                version_client: { type: integer }
+                version_serveur: { type: integer }
+                le: { type: string, format: date-time }
+            cree_le: { type: string, format: date-time, description: Posé par le serveur }
+            modifie_le: { type: string, format: date-time, description: Posé par le serveur }
+
+    InspectionModification:
+      type: object
+      additionalProperties: false
+      required: [version, etat, observations]
+      properties:
+        version: { type: integer, minimum: 1, description: Version sur laquelle le client a travaillé hors ligne }
+        etat: { type: string, enum: [bon, surveillance, critique] }
+        observations:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Observation" }
+
+    ReponseEcriture:
+      type: object
+      properties:
+        replayed: { type: boolean, description: "true si la requête était un rejeu (200)" }
+        inspection: { $ref: "#/components/schemas/Inspection" }
+
+    Erreur:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string }
