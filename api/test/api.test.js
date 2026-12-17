@@ -206,6 +206,19 @@ describe("API QueenBee", () => {
         assert.equal(journal[1].ruche_id, "RU-9999");
     });
 
+    it("sert la documentation Swagger et le contrat OpenAPI", async () => {
+        const docs = await fetch(`${baseUrl}/docs/`);
+        assert.equal(docs.status, 200);
+        assert.match(await docs.text(), /swagger/i);
+
+        const contrat = await (await fetch(`${baseUrl}/openapi.json`)).json();
+        assert.equal(contrat.openapi, "3.0.3");
+        assert.deepEqual(
+            Object.keys(contrat.paths).sort(),
+            ["/health", "/inspections", "/inspections/{id}", "/ruches/{id}/inspections"]
+        );
+    });
+
     it("liste les inspections d'une ruche avec pagination bornée", async () => {
         for (const [index, etat] of ["bon", "surveillance", "critique"].entries()) {
             await request("/inspections", {
