@@ -15,7 +15,7 @@ info:
       Le même UUID avec un contenu différent est un conflit → `409`.
     - **Validation** : types, valeurs autorisées et bornes contrôlés avant toute écriture
       → `400`. Le schéma JSON de MongoDB (J2-03) refait le contrôle en dernier rempart.
-    - **Protection contre l'injection** : toute clé commençant par `$` ou contenant un `.`
+    - **Protection contre l'injection** : toute clé commençant par un dollar (ex. `$ne`) ou contenant un point
       est refusée (ex. `{"$ne": null}`) → `400`.
     - **Traçabilité** : chaque inspection reçoit `auteur`, `origine`, `cree_le`,
       `modifie_le`, `version`. Chaque refus est journalisé (collection `rejets`,
@@ -28,7 +28,7 @@ servers:
     description: API locale (n'écoute que sur 127.0.0.1)
 tags:
   - name: Inspections
-    description: Saisie et lecture des inspections (J2-05, J2-06, J2-09)
+    description: Saisie, synchronisation hors connexion et lecture des inspections (J2-05, J2-06, J2-09)
   - name: Ruches
     description: Inspections d'une ruche, paginées
   - name: Supervision
@@ -191,6 +191,91 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Erreur" }
 
+    put:
+      tags: [Inspections]
+      summary: Synchroniser une modification faite hors connexion (J2-06)
+      description: |
+        Ici `id` est le **client_uuid** de l'inspection (pas l'ObjectId).
+        Le client envoie la `version` sur laquelle il a travaillé hors ligne.
+
+        - La base est toujours dans cette version → modification appliquée, `version` + 1 (`fusion: false`).
+        - Un autre téléphone est passé avant → **conflit détecté et résolu par fusion** :
+          union des observations (rien n'est perdu), l'état **le plus grave** est gardé,
+          `version` + 1, résolution tracée dans `derniere_resolution` (`fusion: true`).
+        - La même modification renvoyée → rien n'est réécrit (`replayed: true`).
+
+        Seuls `version`, `etat` et `observations` sont modifiables.
+        Pour la démonstration : créer d'abord l'inspection avec l'exemple `valide` du POST.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: client_uuid de l'inspection
+          schema: { type: string, format: uuid }
+          example: 5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InspectionModification" }
+            examples:
+              telephone_A:
+                summary: "Téléphone A, parti de la v1 : passe en critique (varroa 6)"
+                value:
+                  version: 1
+                  etat: critique
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 6, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+              telephone_B:
+                summary: "Téléphone B, lui aussi parti de la v1 : ajoute une note (conflit → fusion)"
+                value:
+                  version: 1
+                  etat: surveillance
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 2, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+                    - { type: note, texte: Frelons observes pres de la ruche. }
+              version_inconnue:
+                summary: Version qui n'existe pas sur le serveur (409)
+                value:
+                  version: 99
+                  etat: bon
+                  observations: []
+      responses:
+        "200":
+          description: Modification appliquée, fusionnée, ou rejeu sans effet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fusion: { type: boolean, description: "true si un conflit a été résolu par fusion" }
+                  replayed: { type: boolean }
+                  inspection: { $ref: "#/components/schemas/Inspection" }
+        "400":
+          description: UUID ou corps invalide (champ non modifiable, valeur interdite, opérateur $)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "404":
+          description: Aucune inspection avec ce client_uuid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "409":
+          description: Version inconnue du serveur (VERSION_INCONNUE) ou trop d'écritures concurrentes (VERSION_CONFLICT)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example:
+                error: Version inconnue du serveur.
+                code: VERSION_INCONNUE
+                version_envoyee: 99
+                version_serveur: 1
+
   /ruches/{id}/inspections:
     get:
       tags: [Ruches]
@@ -292,8 +377,28 @@ components:
           properties:
             _id: { type: string, example: 6b23f1480c960e33e810162a }
             version: { type: integer, example: 1 }
+            derniere_resolution:
+              type: object
+              description: Présent après une fusion de conflit (J2-06)
+              properties:
+                regle: { type: string, example: fusion }
+                version_client: { type: integer }
+                version_serveur: { type: integer }
+                le: { type: string, format: date-time }
             cree_le: { type: string, format: date-time, description: Posé par le serveur }
             modifie_le: { type: string, format: date-time, description: Posé par le serveur }
+
+    InspectionModification:
+      type: object
+      additionalProperties: false
+      required: [version, etat, observations]
+      properties:
+        version: { type: integer, minimum: 1, description: Version sur laquelle le client a travaillé hors ligne }
+        etat: { type: string, enum: [bon, surveillance, critique] }
+        observations:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Observation" }
 
     ReponseEcriture:
       type: object

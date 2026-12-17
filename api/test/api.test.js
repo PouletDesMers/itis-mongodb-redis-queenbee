@@ -211,6 +211,12 @@ describe("API QueenBee", () => {
         assert.equal(docs.status, 200);
         assert.match(await docs.text(), /swagger/i);
 
+        // Le script d'initialisation de la page doit être du JavaScript valide
+        // (une page blanche venait d'un script corrompu) et pointer vers le contrat.
+        const init = await (await fetch(`${baseUrl}/docs/swagger-ui-init.js`)).text();
+        assert.doesNotThrow(() => new Function(init));
+        assert.match(init, /\/openapi\.json/);
+
         const contrat = await (await fetch(`${baseUrl}/openapi.json`)).json();
         assert.equal(contrat.openapi, "3.0.3");
         assert.deepEqual(

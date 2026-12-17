@@ -1,15 +1,10 @@
 import { readFileSync } from "node:fs";
 import express from "express";
 import { ObjectId } from "mongodb";
-<<<<<<< Updated upstream
-//import { validateInspection } from "./validation.js";
-// J2-06 (Membre 3) : MODIFIE - ajout de validateInspectionUpdate et isValidUuid
-import { validateInspection, validateInspectionUpdate, isValidUuid } from "./validation.js";
-=======
 import swaggerUi from "swagger-ui-express";
 import { parse as parseYaml } from "yaml";
-import { validateInspection } from "./validation.js";
->>>>>>> Stashed changes
+// J2-06 (Membre 3) : ajout de validateInspectionUpdate et isValidUuid
+import { validateInspection, validateInspectionUpdate, isValidUuid } from "./validation.js";
 
 function sameInspection(existing, requested) {
     return existing.ruche_id === requested.ruche_id
@@ -108,9 +103,12 @@ export function createApp({ db }) {
 
     // Swagger UI : http://127.0.0.1:3000/docs (contrat brut : /openapi.json)
     app.get("/openapi.json", (req, res) => res.json(openapi));
-    app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi, {
+    // La page Swagger charge le contrat depuis /openapi.json au lieu de l'embarquer :
+    // swagger-ui-express insère le document avec String.replace, qui interprète
+    // les séquences $` $' $& du texte et rendait la page blanche.
+    app.use("/docs", swaggerUi.serve, swaggerUi.setup(null, {
         customSiteTitle: "API QueenBee",
-        swaggerOptions: { tryItOutEnabled: true }
+        swaggerOptions: { url: "/openapi.json", tryItOutEnabled: true }
     }));
 
     app.get("/health", async (req, res, next) => {

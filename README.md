@@ -6,6 +6,49 @@ Ce dépôt fournit un environnement prêt à l'emploi pour manipuler MongoDB et 
 
 ---
 
+## Démarrage en une commande
+
+```bash
+docker compose up -d --build
+```
+
+Puis ouvrir **http://127.0.0.1:3000/docs** (Swagger) et tester l'API.
+Aucune autre étape : au démarrage, le service `mongo-init` prépare la base
+automatiquement (environ 10 secondes la première fois), puis l'API démarre.
+
+```
+Client (navigateur, Swagger, curl)
+        │  http://127.0.0.1:3000
+        ▼
+   API QueenBee (conteneur queenbee-api)  ── valide, choisit la base visée
+        ├──► MongoDB  : ruches, inspections, mesures (source de vérité)
+        ├──► Redis    : cache, sessions, alertes (jour 3)
+        └┄┄► PostgreSQL + PostGIS : cœur du cahier des charges commun, hors TP
+```
+
+| Service | Rôle | Accès |
+|---|---|---|
+| `api` | API d'inspections + Swagger | `http://127.0.0.1:3000/docs` |
+| `mongo-init` | préparation de la base, puis s'arrête (`Exited (0)` est normal) | `docker logs queenbee-mongo-init` |
+| `mongodb` | MongoDB 7 | `127.0.0.1:27017` |
+| `redis` | Redis 7 | `127.0.0.1:6379` |
+
+Ce que fait `mongo-init` à chaque `docker compose up` (rejouable sans risque) :
+import du jeu de départ si la base est vide, génération des 115 200 mesures
+(J1-06) si elles manquent, index (J1-07), schémas JSON (J2-03), remise à zéro
+de l'inspection de démonstration Swagger.
+
+| Besoin | Commande |
+|---|---|
+| Vérifier que tout est prêt | `docker compose ps -a` (api `healthy`, mongo-init `Exited (0)`) |
+| Voir la préparation de la base | `docker logs queenbee-mongo-init` |
+| Remettre la démonstration à zéro | `docker compose up -d` |
+| Reconstruire l'API après une modification du code | `docker compose up -d --build` |
+| Tout arrêter (données conservées) | `docker compose down` |
+
+Les sections suivantes décrivent l'environnement fourni à l'origine et les
+scripts de preuve, utiles pour rejouer chaque mesure à la main.
+
 ## 1. Prérequis
 
 - Docker

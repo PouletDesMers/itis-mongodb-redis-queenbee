@@ -79,6 +79,21 @@ Une API web devant MongoDB. **Démonstration en direct dans Swagger** : `http://
 
 **Saisie hors connexion :** c'est l'application terrain qui fabrique l'identifiant de l'inspection. Elle peut donc renvoyer la même inspection autant de fois que nécessaire sans créer de doublon.
 
+### Deux téléphones modifient la même inspection sans réseau
+
+Cas réel : deux apiculteurs repartent avec la même inspection (version 1) et la modifient hors ligne. A la passe en **critique** (varroa niveau 6). B ajoute une note « frelons ». Puis les deux synchronisent **au même moment**.
+
+| Ce qui se passe | Résultat |
+|---|---|
+| A arrive en premier | accepté, version 1 → **2** |
+| B arrive ensuite, parti de la version 1 | **conflit détecté**, résolu par **fusion** → version **3** |
+| État final | **critique** (le plus grave est toujours gardé), les observations de A **et** de B sont présentes, la fusion est notée dans le document |
+| B renvoie sa modification (coupure réseau) | rien n'est réécrit (version toujours 3) |
+
+**Pourquoi la fusion ?** « Dernière écriture gagne » aurait effacé sans bruit l'alerte varroa de A ; l'arbitrage manuel bloquerait la synchronisation en attendant qu'un humain tranche. La fusion ne perd **aucune saisie de terrain**.
+**Preuve :** la simulation automatique de deux téléphones concurrents donne **14 vérifications OK, 0 échec**.
+**Limite :** une observation supprimée par un téléphone peut réapparaître après la fusion. Nous préférons une observation en trop, que l'apiculteur peut trier, à une alerte perdue.
+
 ---
 
 ## 4. Sécurité et qualité des données
@@ -109,18 +124,14 @@ Une API web devant MongoDB. **Démonstration en direct dans Swagger** : `http://
 ## Pour lancer la démonstration
 
 ```powershell
-# 1. Démarrer Docker Desktop (sinon : "ECONNREFUSED 127.0.0.1:27017"), puis à la racine du projet :
-docker compose up -d
-
-# 2. Lancer l'API
-cd api
-npm install        # la première fois seulement
-npm run demo:reset # juste avant de présenter : le 1er envoi répondra bien 201
-npm start          # → "QueenBee API en écoute sur http://127.0.0.1:3000"
-
-# 3. Ouvrir Swagger dans le navigateur
-#    http://127.0.0.1:3000/docs
+# Docker Desktop lancé, à la racine du projet : UNE seule commande
+docker compose up -d --build
 ```
+
+Puis ouvrir **http://127.0.0.1:3000/docs**. C'est tout : la base est préparée automatiquement (jeu volumineux, index, schémas) et l'API démarre ensuite.
+Vérifier si besoin avec `docker compose ps -a` : `api` doit être `healthy` et `mongo-init` doit être `Exited (0)`, ce qui est normal (il prépare la base puis s'arrête).
+
+**À montrer à l'oral (schéma du cahier des charges) :** le client ne parle **qu'à l'API**. C'est l'API qui valide et qui choisit la base : MongoDB pour les inspections et les mesures, Redis au jour 3. PostgreSQL reste hors du TP.
 
 **Scénario de démonstration (1 minute)**, dans Swagger, route `POST /inspections` → **Try it out**. Dans la liste **Examples** :
 
@@ -128,8 +139,11 @@ npm start          # → "QueenBee API en écoute sur http://127.0.0.1:3000"
 2. `valide` → **Execute** une 2ᵉ fois → **200**, `"replayed": true` : pas de doublon.
 3. `conflit` → **409**.
 4. `injection` → **400**.
+5. *(si le temps le permet)* route `PUT /inspections/{id}`, `id` = `5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb` :
+   `telephone_A` → **200**, version 2, critique · puis `telephone_B` → **200**, `"fusion": true`, version 3, 5 observations.
 
-En secours, si la démonstration ne marche pas, montrer les captures d'écran de ces 4 réponses.
+En secours, si la démonstration ne marche pas, montrer les captures d'écran de ces réponses.
+Pour rejouer la démonstration depuis le début : `docker compose up -d` (l'inspection de démonstration est remise à zéro).
 
 ## Répartition de la parole (proposition)
 
@@ -138,7 +152,7 @@ En secours, si la démonstration ne marche pas, montrer les captures d'écran de
 | Phrase d'ouverture + qui stocke quoi | Architecte données (Membre 1) |
 | Index et ordre des étapes : les chiffres | Architecte données (Membre 1) |
 | API + démonstration Swagger + injection | Responsable API (Membre 2) |
-| Hors connexion, conflits, pagination | Responsable Perfs & Sync (Membre 3) |
+| Hors connexion : deux téléphones, conflit, fusion | Responsable Perfs & Sync (Membre 3) |
 | Schéma, sauvegarde, traçabilité, 3 décisions | Responsable Gouvernance (Membre 4) |
 | Redis (jour 3) | à compléter demain |
 
@@ -151,5 +165,6 @@ En secours, si la démonstration ne marche pas, montrer les captures d'écran de
 | Agrégations, ordre des étapes | `docs/preuve_j2-01_j2-02.md` |
 | Schéma | `docs/preuve_j2-03.md` |
 | Injection, API | `docs/preuve_j2-04_j2-05.md` |
+| Hors connexion, conflits | `docs/regle_conflits.md`, `docs/preuve_j2-06.txt` |
 | Sauvegarde | `docs/preuve_j2-08.md` |
 | Traçabilité, dictionnaire | `docs/preuve_j2-09.md`, `docs/dictionnaire.md` |

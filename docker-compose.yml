@@ -10,6 +10,50 @@ services:
       - mongo_data:/data/db
       - ./data:/seed:ro
       - ./scripts/init_mongo.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Préparation de la base, exécutée à chaque "docker compose up" puis arrêtée :
+  # import du jeu de départ, jeu volumineux J1-06, index, schémas J2-03,
+  # remise à zéro de la démonstration. Rejouable sans risque.
+  mongo-init:
+    image: mongo:7
+    container_name: queenbee-mongo-init
+    restart: "no"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DB: queenbee
+    volumes:
+      - ./data:/seed:ro
+      - ./scripts:/scripts:ro
+      - ./mongo:/mongo:ro
+    entrypoint: ["bash", "/scripts/setup_mongo.sh"]
+
+  # API QueenBee : point d'entrée unique des clients. Elle choisit la base visée
+  # (MongoDB aujourd'hui, Redis au jour 3). Swagger : http://127.0.0.1:3000/docs
+  api:
+    build: ./api
+    image: queenbee-api
+    container_name: queenbee-api
+    restart: unless-stopped
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DB: queenbee
+      REDIS_URL: redis://redis:6379   # utilisé à partir du jour 3
+    ports:
+      - "127.0.0.1:3000:3000"
 
   redis:
     image: redis:7-alpine

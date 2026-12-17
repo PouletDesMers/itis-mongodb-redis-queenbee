@@ -6,6 +6,11 @@ n'accepte jamais un filtre MongoDB fourni par le client.
 
 ## Démarrer
 
+**Avec Docker (recommandé)**, depuis la racine du dépôt : `docker compose up -d --build`,
+puis http://127.0.0.1:3000/docs. La base est préparée automatiquement.
+
+**Sans Docker** (développement) :
+
 À la racine du dépôt, démarrer MongoDB si nécessaire :
 
 ```powershell
