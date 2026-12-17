@@ -1,6 +1,8 @@
 {
   "client_uuid": "5e4d8c64-cfcc-4c69-b4eb-3af50ae36dcb",
-  "ruche_id": "RU-API-E2E",
+  "ruche_id": "RU-0142",
+  "auteur": "u-1042",
+  "origine": "app_terrain",
   "date": "2026-12-17T10:00:00.000Z",
   "etat": "bon",
   "observations": [

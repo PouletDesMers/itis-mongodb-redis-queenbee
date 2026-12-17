@@ -1,10 +1,15 @@
+// Identifiant pseudonyme de l'auteur (jamais un nom ou un e-mail : minimisation).
+// En J3-04 il sera pris dans la session au lieu du corps de la requête.
+const AUTEUR_PATTERN = /^u-[0-9a-z]{1,32}$/;
+export const ORIGINES = ["app_terrain", "api"];
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function isRecord(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasUnsafeKeys(value) {
+export function hasUnsafeKeys(value) {
     const pending = [value];
 
     while (pending.length > 0) {
@@ -86,7 +91,7 @@ export function validateInspection(body) {
         return { error: "Les clés commençant par $ ou contenant un point sont interdites." };
     }
 
-    if (!hasOnlyKeys(body, ["client_uuid", "ruche_id", "date", "etat", "observations"])) {
+    if (!hasOnlyKeys(body, ["client_uuid", "ruche_id", "date", "etat", "observations", "auteur", "origine"])) {
         return { error: "Le corps contient un champ non autorisé." };
     }
 
@@ -108,6 +113,15 @@ export function validateInspection(body) {
         return { error: "etat doit être bon, surveillance ou critique." };
     }
 
+    if (body.auteur !== undefined
+        && (typeof body.auteur !== "string" || !AUTEUR_PATTERN.test(body.auteur))) {
+        return { error: "auteur doit être un identifiant pseudonyme de la forme u-xxxx." };
+    }
+
+    if (body.origine !== undefined && !ORIGINES.includes(body.origine)) {
+        return { error: `origine doit valoir ${ORIGINES.join(" ou ")}.` };
+    }
+
     if (!Array.isArray(body.observations) || body.observations.length > 50) {
         return { error: "observations doit être un tableau de 0 à 50 éléments." };
     }
@@ -127,7 +141,9 @@ export function validateInspection(body) {
             ruche_id: body.ruche_id.trim(),
             date: new Date(body.date),
             etat: body.etat,
-            observations
+            observations,
+            auteur: body.auteur ?? "u-anonyme",
+            origine: body.origine ?? "api"
         }
     };
 }

@@ -68,6 +68,28 @@ if (frelonInspection === 0) {
     errors++;
 }
 
+// 5. Vérification des doublons
+const duplicateChecks = [
+    { collection: "hives", key: "$code" },
+    { collection: "inspections", key: { ruche_id: "$ruche_id", date: "$date" } },
+    { collection: "measures", key: { ruche_id: "$ruche_id", date: "$date" } }
+];
+
+print("\nDoublons :");
+for (const { collection, key } of duplicateChecks) {
+    const duplicates = db.getCollection(collection).aggregate([
+        { $group: { _id: key, count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } }
+    ]).toArray();
+
+    print(collection + " doublons : " + duplicates.length);
+
+    if (duplicates.length > 0) {
+        printjson(duplicates);
+        errors++;
+    }
+}
+
 // Résultat final
 print("\n==================================");
 
