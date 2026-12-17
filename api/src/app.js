@@ -87,6 +87,32 @@ function fusionnerObservations(serveur, client) {
     return resultat;
 }
 
+
+// J2-07 (Membre 3 - Perfs & Sync) : AJOUT - curseur de pagination
+
+function encoderCurseur(inspection) {
+    const marque = { d: inspection.date.toISOString(), id: inspection._id.toString() };
+    return Buffer.from(JSON.stringify(marque)).toString("base64url");
+}
+
+// Renvoie { date, id } ou null si le curseur est invalide (jamais d'exception)
+function decoderCurseur(texte) {
+    if (typeof texte !== "string" || texte.length > 200) {
+        return null;
+    }
+    try {
+        const marque = JSON.parse(Buffer.from(texte, "base64url").toString());
+        const date = new Date(marque.d);
+        if (typeof marque.d !== "string" || Number.isNaN(date.getTime())
+            || typeof marque.id !== "string" || !/^[0-9a-f]{24}$/i.test(marque.id)) {
+            return null;
+        }
+        return { date, id: new ObjectId(marque.id) };
+    } catch {
+        return null;
+    }
+}
+
 export function createApp({ db }) {
     const app = express();
     const inspections = db.collection("inspections");
@@ -304,6 +330,8 @@ export function createApp({ db }) {
         }
     });
 
+        // J2-07 (Membre 3 - Perfs & Sync) : MODIFIE - pagination par curseur
+   
     app.get("/ruches/:id/inspections", async (req, res, next) => {
         const page = parsePositiveInteger(req.query.page, 1, 1000000);
         const limit = parsePositiveInteger(req.query.limit, 20, 100);
@@ -311,6 +339,18 @@ export function createApp({ db }) {
             res.status(400).json({
                 error: "page doit être un entier positif et limit doit être compris entre 1 et 100."
             });
+            return;
+        }
+
+        // J2-07 : un seul mode a la fois, et un curseur valide
+        const modeCurseur = req.query.cursor !== undefined;
+        if (modeCurseur && req.query.page !== undefined) {
+            res.status(400).json({ error: "Utiliser cursor ou page, pas les deux." });
+            return;
+        }
+        const curseur = modeCurseur ? decoderCurseur(req.query.cursor) : null;
+        if (modeCurseur && !curseur) {
+            res.status(400).json({ error: "cursor invalide." });
             return;
         }
 
@@ -325,14 +365,35 @@ export function createApp({ db }) {
             }
 
             const filter = { ruche_id: req.params.id };
-            const [total, items] = await Promise.all([
-                inspections.countDocuments(filter),
-                inspections.find(filter)
-                    .sort({ date: -1, _id: -1 })
-                    .skip((page - 1) * limit)
-                    .limit(limit)
-                    .toArray()
-            ]);
+
+            // J2-07 : mode curseur -> elements strictement apres le marque-page
+            if (curseur) {
+                filter.$or = [
+                    { date: { $lt: curseur.date } },
+                    { date: curseur.date, _id: { $lt: curseur.id } }
+                ];
+            }
+
+            // J2-07 : on lit limit + 1 elements pour savoir s'il existe une suite
+            const lus = await inspections.find(filter)
+                .sort({ date: -1, _id: -1 })
+                .skip(curseur ? 0 : (page - 1) * limit)
+                .limit(limit + 1)
+                .toArray();
+            const items = lus.slice(0, limit);
+            const nextCursor = lus.length > limit ? encoderCurseur(items[items.length - 1]) : null;
+
+            // J2-07 : mode curseur -> pas de countDocuments (couteux), pas de skip
+            if (curseur) {
+                res.status(200).json({
+                    items: items.map(serializeInspection),
+                    pagination: { limit, nextCursor }
+                });
+                return;
+            }
+
+            // Mode page (J2-05) : reponse inchangee + nextCursor pour passer au curseur
+            const total = await inspections.countDocuments({ ruche_id: req.params.id });
             const totalPages = Math.ceil(total / limit);
 
             res.status(200).json({
@@ -342,7 +403,8 @@ export function createApp({ db }) {
                     limit,
                     total,
                     totalPages,
-                    nextPage: page < totalPages ? page + 1 : null
+                    nextPage: page < totalPages ? page + 1 : null,
+                    nextCursor
                 }
             });
         } catch (error) {

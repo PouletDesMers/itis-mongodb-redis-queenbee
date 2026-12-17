@@ -19,6 +19,12 @@ async function start() {
         { unique: true, sparse: true, name: "client_uuid_unique" }
     );
 
+        // J2-07 (Membre 3) : AJOUT - index de la pagination par curseur (regle ESR)
+    await db.collection("inspections").createIndex(
+        { ruche_id: 1, date: -1, _id: -1 },
+        { name: "ruche_date_id" }
+    );
+
     // J2-09 - Rétention du journal des rejets : 90 jours, purge automatique (TTL).
     await db.collection("rejets").createIndex(
         { date: 1 },

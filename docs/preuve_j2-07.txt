@@ -1,0 +1,16 @@
+﻿Page 400 (20 elements) de RU-0999 sur 10000 inspections
+
+A. Sans index
+  skip     cles lues=0      docs lus=10013  ms=78   SKIP <- SORT <- COLLSCAN
+  curseur  cles lues=0      docs lus=10013  ms=8    SORT <- COLLSCAN
+
+B. Index du sujet { date: -1, _id: -1 }
+  skip     cles lues=8013   docs lus=8013   ms=12   LIMIT <- SKIP <- FETCH <- IXSCAN
+  curseur  cles lues=20     docs lus=20     ms=0    LIMIT <- FETCH <- SORT_MERGE <- IXSCAN | IXSCAN
+
+C. Index ESR { ruche_id: 1, date: -1, _id: -1 }
+  skip     cles lues=8000   docs lus=20     ms=14   LIMIT <- FETCH <- SKIP <- IXSCAN
+  curseur  cles lues=20     docs lus=20     ms=1    LIMIT <- FETCH <- SORT_MERGE <- IXSCAN | IXSCAN
+
+Memes 20 elements (skip = curseur) : true
+Index conserve : ruche_date_id (aussi cree par l'API au demarrage)

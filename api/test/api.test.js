@@ -226,4 +226,35 @@ describe("API QueenBee", () => {
         assert.equal(result.pagination.nextPage, 2);
         assert.equal(result.items[0].date, "2026-12-17T03:00:00.000Z");
     });
+
+    
+    // J2-07 (Membre 3 - Perfs & Sync) : AJOUT - parcours complet par curseur
+    it("parcourt toutes les inspections par curseur sans doublon ni oubli (J2-07)", async () => {
+        // 5 inspections dont 2 a la MEME date -> le departage par _id est teste
+        const heures = ["01", "02", "02", "03", "04"];
+        for (const heure of heures) {
+            await request("/inspections", {
+                method: "POST",
+                body: JSON.stringify({ ...validInspection(), date: `2026-12-17T${heure}:00:00.000Z` })
+            });
+        }
+
+        // Page 1 sans curseur, puis pages suivantes avec nextCursor (limit=2)
+        const vus = [];
+        let url = `/ruches/${hiveCode}/inspections?limit=2`;
+        while (url) {
+            const page = await (await request(url)).json();
+            vus.push(...page.items);
+            const suite = page.pagination.nextCursor;
+            url = suite ? `/ruches/${hiveCode}/inspections?limit=2&cursor=${suite}` : null;
+        }
+
+        // 5 elements distincts (pas de doublon) et tries par date decroissante
+        assert.equal(new Set(vus.map((item) => item._id)).size, 5);
+        const dates = vus.map((item) => item.date);
+        assert.deepEqual(dates, [...dates].sort().reverse());
+
+        const invalide = await request(`/ruches/${hiveCode}/inspections?cursor=abc`);
+        assert.equal(invalide.status, 400);
+    });
 });
