@@ -45,6 +45,12 @@ d'idempotence : le même UUID et le même contenu rejouent la réponse existante
 }
 ```
 
+Champs facultatifs de traçabilité (J2-09) : `auteur` (identifiant pseudonyme
+`u-xxxx`, défaut `u-anonyme`) et `origine` (`app_terrain` ou `api`, défaut
+`api`). Le serveur ajoute `version: 1`, `cree_le` et `modifie_le`. Tout refus
+(`400`, `404`, `409`) est journalisé dans la collection `rejets` (sans le corps
+brut ni l'IP, rétention 90 jours par index TTL).
+
 Réponses principales : `201` créé, `200` rejoué, `400` entrée invalide,
 `404` ruche inconnue, `409` UUID réutilisé avec un contenu différent.
 `client_uuid` reçoit un index unique sparse ; les inspections existantes sans
@@ -63,29 +69,23 @@ le socle J2-05 ; J2-07 la fera évoluer vers un curseur.
 
 ## Preuve J2-04 — injection par opérateur
 
-Une implémentation vulnérable qui passe directement `req.body.ruche_id` dans
-`findOne({ code: req.body.ruche_id })` peut interpréter un objet JSON comme un
-opérateur MongoDB. Le test local vérifie ce comportement sur une base de test
-isolée, puis envoie la même forme à l'API corrigée : elle rejette les clés
-commençant par `$` avant toute requête ou écriture.
-
-Exemple à envoyer uniquement à l'API locale depuis le dossier `api/` :
+`demo/injection_login.js` lance une route de connexion **vulnérable**
+(`/avant/login`) et sa version **corrigée** (`/apres/login`) sur
+`127.0.0.1:3001`, avec une base jetable supprimée à l'arrêt (Ctrl+C).
 
 ```powershell
-curl.exe -i -X POST http://127.0.0.1:3000/inspections `
-  -H "Content-Type: application/json" `
-  --data-binary "@examples/injection.json"
+node demo/injection_login.js        # terminal 1
+curl.exe -i -X POST http://127.0.0.1:3001/avant/login -H "Content-Type: application/json" --data-binary "@examples/login_injection.json"   # 200 : connecté sans mot de passe
+curl.exe -i -X POST http://127.0.0.1:3001/apres/login -H "Content-Type: application/json" --data-binary "@examples/login_injection.json"   # 400 : refusé
 ```
 
-Résultat après correction : `400 Bad Request` et aucune inspection insérée.
-Le serveur ne fournit pas de route volontairement vulnérable ; la preuve
-« avant » est limitée au test de la requête MongoDB vulnérable dans la base
-éphémère de test.
+La même protection (`hasUnsafeKeys` + contrôle des types) s'applique à
+`POST /inspections` : `examples/injection.json` répond `400`.
+Résultats complets : [`docs/preuve_j2-04_j2-05.md`](../docs/preuve_j2-04_j2-05.md).
 
 ## Vérification manuelle avec curl
 
-Depuis `api/`, le fichier d'exemple contient `RU-API-E2E` ; remplace ce code
-par une ruche présente dans ta base avant l'envoi :
+Depuis `api/` (le fichier d'exemple utilise la ruche `RU-0142` du jeu de départ) :
 
 ```powershell
 curl.exe -i http://127.0.0.1:3000/health
@@ -109,5 +109,5 @@ npm.cmd test
 ```
 
 Les tests créent une base `queenbee_api_test_*` isolée, couvrent les codes
-`201`, `200`, `400`, `404` et `409`, les trois routes, la pagination et le
-rejet de l'opérateur. La base temporaire est supprimée en fin de test.
+`201`, `200`, `400`, `404` et `409`, les trois routes, la pagination, le
+rejet de l'opérateur, les champs de traçabilité et le journal des rejets. La base temporaire est supprimée en fin de test.

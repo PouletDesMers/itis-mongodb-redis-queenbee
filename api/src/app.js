@@ -10,6 +10,36 @@ function sameInspection(existing, requested) {
         && JSON.stringify(existing.observations) === JSON.stringify(requested.observations);
 }
 
+// J2-09 - Journal des documents refusés.
+// Minimisation : on ne garde ni le corps brut (une note peut contenir des
+// informations personnelles), ni l'adresse IP ; seulement le motif, la route,
+// les identifiants techniques s'ils sont bien formés et la liste des champs reçus.
+// La collection a un index TTL (90 jours) créé au démarrage du serveur.
+async function journaliserRejet(rejets, req, codeHttp, motif) {
+    const body = req.body !== null && typeof req.body === "object" && !Array.isArray(req.body)
+        ? req.body
+        : {};
+    const entree = {
+        date: new Date(),
+        route: `${req.method} ${req.route?.path ?? req.path}`,
+        code_http: codeHttp,
+        motif,
+        champs_recus: Object.keys(body).slice(0, 20)
+    };
+    if (typeof body.client_uuid === "string" && body.client_uuid.length <= 36) {
+        entree.client_uuid = body.client_uuid;
+    }
+    if (typeof body.ruche_id === "string" && body.ruche_id.length <= 50) {
+        entree.ruche_id = body.ruche_id;
+    }
+    try {
+        await rejets.insertOne(entree);
+    } catch (error) {
+        // Le journal ne doit jamais faire échouer la réponse au client.
+        console.error("Journal des rejets indisponible :", error.message);
+    }
+}
+
 function parsePositiveInteger(value, fallback, maximum) {
     if (value === undefined) {
         return fallback;
@@ -33,6 +63,7 @@ export function createApp({ db }) {
     const app = express();
     const inspections = db.collection("inspections");
     const hives = db.collection("hives");
+    const rejets = db.collection("rejets");
 
     app.disable("x-powered-by");
     app.use(express.json({ limit: "100kb", strict: true }));
@@ -49,6 +80,7 @@ export function createApp({ db }) {
     app.post("/inspections", async (req, res, next) => {
         const validation = validateInspection(req.body);
         if (validation.error) {
+            await journaliserRejet(rejets, req, 400, validation.error);
             res.status(400).json({ error: validation.error });
             return;
         }
@@ -61,11 +93,14 @@ export function createApp({ db }) {
                 { projection: { _id: 1 } }
             );
             if (!hive) {
+                await journaliserRejet(rejets, req, 404, "Ruche introuvable.");
                 res.status(404).json({ error: "Ruche introuvable." });
                 return;
             }
 
-            const document = { ...requested, version: 1 };
+            // J2-09 - Champs de traçabilité, posés une seule fois à la création.
+            const maintenant = new Date();
+            const document = { ...requested, version: 1, cree_le: maintenant, modifie_le: maintenant };
             let inserted = false;
 
             try {
@@ -76,6 +111,12 @@ export function createApp({ db }) {
                 );
                 inserted = result.upsertedCount === 1;
             } catch (error) {
+                if (error.code === 121) {
+                    // Refus par le schéma JSON de la collection (J2-03).
+                    await journaliserRejet(rejets, req, 400, "Document refusé par le schéma MongoDB.");
+                    res.status(400).json({ error: "Document refusé par le schéma MongoDB." });
+                    return;
+                }
                 if (error.code !== 11000) {
                     throw error;
                 }
@@ -90,6 +131,7 @@ export function createApp({ db }) {
             }
 
             if (!inserted && !sameInspection(existing, requested)) {
+                await journaliserRejet(rejets, req, 409, "Conflit d'idempotence : client_uuid déjà utilisé.");
                 res.status(409).json({
                     error: "Une inspection différente utilise déjà ce client_uuid.",
                     code: "IDEMPOTENCY_CONFLICT"

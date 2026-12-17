@@ -376,6 +376,19 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
    mesures J1-06/J1-07. Après la génération, les compteurs initiaux de
    `verify_data.js` ne sont plus les compteurs attendus.
 
+### Preuves J2
+
+| Réf. | Commande | Preuve |
+|---|---|---|
+| J2-01, J2-02 | `docker exec -i queenbee-mongodb mongosh queenbee --quiet < mongo/pipelines_j2.js` | [`docs/preuve_j2-01_j2-02.md`](docs/preuve_j2-01_j2-02.md) |
+| J2-03 | `./scripts/appliquer_schemas.sh` | [`docs/preuve_j2-03.md`](docs/preuve_j2-03.md) |
+| J2-04, J2-05 | `cd api ; npm test` et `node demo/injection_login.js` | [`docs/preuve_j2-04_j2-05.md`](docs/preuve_j2-04_j2-05.md) |
+| J2-08 | `./scripts/backup.sh` | [`docs/preuve_j2-08.md`](docs/preuve_j2-08.md) |
+| J2-09 | `mongo/indicateur_rejets.js` | [`docs/preuve_j2-09.md`](docs/preuve_j2-09.md), [`docs/dictionnaire.md`](docs/dictionnaire.md) |
+
+Appliquer les schémas (J2-03) **après** la génération des mesures (J1-06) :
+le script vérifie d'abord que les documents existants sont conformes.
+
 ## 12. Informations techniques
 
 | Élément | Configuration |

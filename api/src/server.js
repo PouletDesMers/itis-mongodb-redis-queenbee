@@ -19,6 +19,12 @@ async function start() {
         { unique: true, sparse: true, name: "client_uuid_unique" }
     );
 
+    // J2-09 - Rétention du journal des rejets : 90 jours, purge automatique (TTL).
+    await db.collection("rejets").createIndex(
+        { date: 1 },
+        { expireAfterSeconds: 90 * 24 * 60 * 60, name: "rejets_ttl_90j" }
+    );
+
     const app = createApp({ db });
     const server = app.listen(port, "127.0.0.1", () => {
         console.log(`QueenBee API en écoute sur http://127.0.0.1:${port}`);

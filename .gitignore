@@ -1,0 +1,5 @@
+# Secrets (J3-07) : seul .env.example est versionné
+.env
+# Archives de sauvegarde MongoDB (J2-08) : données, jamais dans Git
+backups/
+node_modules/

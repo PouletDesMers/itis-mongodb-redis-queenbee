@@ -50,6 +50,7 @@ describe("API QueenBee", () => {
 
     beforeEach(async () => {
         await db.collection("inspections").deleteMany({});
+        await db.collection("rejets").deleteMany({});
     });
 
     after(async () => {
@@ -151,6 +152,58 @@ describe("API QueenBee", () => {
 
         const badIdResponse = await request("/inspections/not-an-object-id");
         assert.equal(badIdResponse.status, 400);
+    });
+
+    it("pose les champs de traçabilité à la création (J2-09)", async () => {
+        const avant = new Date();
+        const response = await request("/inspections", {
+            method: "POST",
+            body: JSON.stringify({ ...validInspection(), auteur: "u-1042", origine: "app_terrain" })
+        });
+        assert.equal(response.status, 201);
+
+        const { inspection } = await response.json();
+        assert.equal(inspection.auteur, "u-1042");
+        assert.equal(inspection.origine, "app_terrain");
+        assert.ok(new Date(inspection.cree_le) >= avant);
+        assert.equal(inspection.modifie_le, inspection.cree_le);
+
+        const sansAuteur = await request("/inspections", {
+            method: "POST",
+            body: JSON.stringify(validInspection())
+        });
+        const defaut = (await sansAuteur.json()).inspection;
+        assert.equal(defaut.auteur, "u-anonyme");
+        assert.equal(defaut.origine, "api");
+    });
+
+    it("refuse un auteur non pseudonyme (pas d'e-mail ni de nom)", async () => {
+        const response = await request("/inspections", {
+            method: "POST",
+            body: JSON.stringify({ ...validInspection(), auteur: "jean.dupont@example.org" })
+        });
+        assert.equal(response.status, 400);
+    });
+
+    it("journalise les rejets sans le corps brut (J2-09)", async () => {
+        const payload = validInspection();
+        payload.ruche_id = { $ne: null };
+        payload.observations = [{ type: "note", texte: "Texte libre qui ne doit pas être journalisé." }];
+        await request("/inspections", { method: "POST", body: JSON.stringify(payload) });
+        await request("/inspections", {
+            method: "POST",
+            body: JSON.stringify({ ...validInspection(), ruche_id: "RU-9999" })
+        });
+
+        const journal = await db.collection("rejets").find().sort({ date: 1 }).toArray();
+        assert.equal(journal.length, 2);
+        assert.equal(journal[0].code_http, 400);
+        assert.equal(journal[0].route, "POST /inspections");
+        assert.match(journal[0].motif, /clés commençant par \$/);
+        assert.equal(journal[0].ruche_id, undefined);
+        assert.ok(!JSON.stringify(journal[0]).includes("Texte libre"));
+        assert.equal(journal[1].code_http, 404);
+        assert.equal(journal[1].ruche_id, "RU-9999");
     });
 
     it("liste les inspections d'une ruche avec pagination bornée", async () => {
