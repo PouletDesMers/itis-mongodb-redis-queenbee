@@ -29,9 +29,8 @@ Get-Content -Raw scripts/generate_measures.js | docker exec -i queenbee-mongodb 
 Le script automatise la comparaison en forçant le parcours complet et l'index
 composé. Il crée l'index `2dsphere` sur `hives.position` et l'index
 texte sur `inspections.observations.texte`, puis exécute une recherche `$near`
-et une recherche `$text`. Les valeurs ci-dessous sont une mesure manuelle de
-référence sur le jeu initial de 10 documents ; elles ne sont pas la sortie du
-protocole forcé exécuté par le script.
+et une recherche `$text`. Les valeurs ci-dessous sont la sortie de ce script,
+exécuté après la génération du jeu volumineux.
 
 ## Résultats
 

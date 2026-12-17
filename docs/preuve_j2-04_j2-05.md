@@ -97,7 +97,7 @@ Code : [`api/src/`](../api/src/). Node.js et Express, **pilote natif `mongodb`**
 | 6 | ruche inconnue `RU-9999` | 404 | `404 {"error":"Ruche introuvable."}` |
 | 7 | `GET /inspections/6b23f1480c960e33e810162a` | 200 | `200`, l'inspection |
 | 8 | `GET /inspections/pas-un-id` | 400 | `400` ObjectId invalide |
-| 9 | `GET /ruches/RU-0142/inspections?page=1&limit=2` | 200 | `200`, 2 éléments triés par `date` puis `_id` décroissants, bloc `pagination` |
+| 9 | `GET /ruches/RU-0142/inspections?limit=2` | 200 | `200`, 2 éléments triés par `date` puis `_id` décroissants, `pagination.nextCursor` = curseur de la page suivante (J2-07) |
 | 10 | `GET /ruches/RU-0142/inspections?limit=500` | 400 | `400`, `limit` doit être compris entre 1 et 100 |
 
 ```powershell
@@ -105,7 +105,7 @@ curl.exe -i http://127.0.0.1:3000/health
 curl.exe -i -X POST http://127.0.0.1:3000/inspections -H "Content-Type: application/json" --data-binary "@examples/inspection.json"
 curl.exe -i -X POST http://127.0.0.1:3000/inspections -H "Content-Type: application/json" --data-binary "@examples/injection.json"
 curl.exe -i http://127.0.0.1:3000/inspections/<_id>
-curl.exe -i "http://127.0.0.1:3000/ruches/RU-0142/inspections?page=1&limit=2"
+curl.exe -i "http://127.0.0.1:3000/ruches/RU-0142/inspections?limit=2"
 ```
 
 Réponse 201 (extrait) :
@@ -120,7 +120,7 @@ Réponse 201 (extrait) :
 
 ### Tests automatiques
 
-`npm test` (depuis `api/`) crée une base `queenbee_api_test_*` isolée et la supprime à la fin. Résultat : **8 tests sur 8**.
+`npm test` (depuis `api/`) crée une base `queenbee_api_test_*` isolée et la supprime à la fin. Résultat : **11 tests sur 11**.
 
 ```
 ✔ crée une inspection, relit par id et rejoue un POST idempotent
@@ -130,11 +130,14 @@ Réponse 201 (extrait) :
 ✔ pose les champs de traçabilité à la création (J2-09)
 ✔ refuse un auteur non pseudonyme (pas d'e-mail ni de nom)
 ✔ journalise les rejets sans le corps brut (J2-09)
-✔ liste les inspections d'une ruche avec pagination bornée
-ℹ pass 8 · fail 0
+✔ journalise aussi les refus de modification (PUT)
+✔ sert la documentation Swagger et le contrat OpenAPI
+✔ pagine par curseur (date, _id) sans doublon ni saut (J2-07)
+✔ refuse un curseur invalide et l'ancienne pagination par page
+ℹ pass 11 · fail 0
 ```
 
 ### Limites
 
-- La pagination de `GET /ruches/:id/inspections` utilise encore `skip` : le passage à un curseur sur (`date`, `_id`) relève de J2-07.
+- La pagination de `GET /ruches/:id/inspections` est passée de `skip` à un curseur sur (`date`, `_id`) en J2-07 : voir [rapport_pagination.md](rapport_pagination.md). Le paramètre `page` reste accepté pour compatibilité.
 - Il n'y a pas encore d'authentification : `auteur` est envoyé par le client et vaut `u-anonyme` par défaut, en attendant les sessions de J3-04.

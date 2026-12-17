@@ -60,6 +60,9 @@ function scenario(titre) {
 print("Page " + PAGE + " (" + LIMIT + " elements) de " + FILTRE.ruche_id
     + " sur " + db.inspections.countDocuments(FILTRE) + " inspections");
 
+// date_id peut exister (cree par mongo/setup_indexes.js) : on le remettra a la fin
+const sujetExistait = db.inspections.getIndexes().some((i) => i.name === IDX_SUJET.nom);
+
 supprimerIndex(IDX_SUJET.nom);
 supprimerIndex(IDX_ESR.nom);
 scenario("A. Sans index");
@@ -75,3 +78,9 @@ scenario("C. Index ESR { ruche_id: 1, date: -1, _id: -1 }");
 const ids = (curseur) => curseur.toArray().map((d) => d._id.toString()).join();
 print("\nMemes " + LIMIT + " elements (skip = curseur) : " + (ids(viaSkip()) === ids(viaCurseur())));
 print("Index conserve : " + IDX_ESR.nom + " (aussi cree par l'API au demarrage)");
+
+// Etat initial restaure : on remet date_id s'il existait avant le script
+if (sujetExistait) {
+    db.inspections.createIndex(IDX_SUJET.cle, { name: IDX_SUJET.nom });
+    print("Index " + IDX_SUJET.nom + " remis (il existait avant le script)");
+}

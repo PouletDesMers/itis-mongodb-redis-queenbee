@@ -74,11 +74,17 @@ ce champ restent lisibles.
 Retourne une inspection par son ObjectId (`200`), `400` si l'identifiant est
 mal formé et `404` s'il n'existe pas.
 
-### `GET /ruches/:id/inspections?page=1&limit=20`
+### `GET /ruches/:id/inspections?limit=20&cursor=<curseur>`
 
 Retourne les inspections de la ruche triées par date décroissante puis `_id`
-décroissant. `limit` est borné entre 1 et 100. Cette pagination par page est
-le socle J2-05 ; J2-07 la fera évoluer vers un curseur.
+décroissant. `limit` est borné entre 1 et 100. La pagination se fait par
+**curseur** (J2-07) : la réponse contient `pagination.nextCursor`, à renvoyer tel
+quel dans `cursor` pour obtenir la page suivante (`null` à la dernière page).
+Le coût est constant quelle que soit la page, et une inspection ajoutée entre
+deux pages ne crée ni doublon ni saut. Le paramètre `page` (mode `skip` de J2-05)
+reste accepté pour compatibilité ; `cursor` et `page` ensemble répondent `400`.
+Preuves : [`docs/rapport_pagination.md`](../docs/rapport_pagination.md) et
+[`docs/preuve_j2-07.md`](../docs/preuve_j2-07.md).
 
 ## Preuve J2-04 — injection par opérateur
 
@@ -105,7 +111,7 @@ curl.exe -i http://127.0.0.1:3000/health
 curl.exe -i -X POST http://127.0.0.1:3000/inspections `
   -H "Content-Type: application/json" `
   --data-binary "@examples/inspection.json"
-curl.exe -i "http://127.0.0.1:3000/ruches/RU-0142/inspections?page=1&limit=20"
+curl.exe -i "http://127.0.0.1:3000/ruches/RU-0142/inspections?limit=20"
 ```
 
 Le premier POST répond `201`; le rejouer répond `200` sans créer un doublon.
@@ -122,5 +128,6 @@ npm.cmd test
 ```
 
 Les tests créent une base `queenbee_api_test_*` isolée, couvrent les codes
-`201`, `200`, `400`, `404` et `409`, les trois routes, la pagination, le
-rejet de l'opérateur, les champs de traçabilité et le journal des rejets. La base temporaire est supprimée en fin de test.
+`201`, `200`, `400`, `404` et `409`, toutes les routes, la pagination par
+curseur, le rejet de l'opérateur, les champs de traçabilité, le journal des
+rejets (POST et PUT) et la page Swagger. La base temporaire est supprimée en fin de test.

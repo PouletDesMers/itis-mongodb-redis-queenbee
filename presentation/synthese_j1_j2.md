@@ -59,7 +59,7 @@ Calcul « température moyenne d'une ruche pour un jour donné » :
 |---|---|
 | Moyennes par ruche et par jour (température, humidité, poids) | 1 205 lignes, 96 mesures par ruche et par jour : la cadence du cahier des charges est respectée |
 | Ruches **non inspectées depuis 30 jours** (à prioriser) | 405 ruches ; testé avec 3 ruches témoins (jamais inspectée, inspectée il y a 45 jours, inspectée il y a 60 puis 5 jours) : les 3 cas sont corrects |
-| Rapport par site | 8 sites, nombre de ruches et de ruches actives |
+| Rapport par site (tableau de bord du coordinateur) | 8 sites : ruches, moyennes de température, d'humidité et de poids, dernière mesure, inspections par état. **107 ms** pour tous les sites, **34 ms** pour un seul site (filtre placé en premier). C'est ce calcul que Redis gardera en cache au jour 3 |
 | Niveau moyen de varroa par ruche | ruche la plus touchée : RU-0202 (niveau 8 sur 10) |
 
 ---
@@ -93,6 +93,18 @@ Cas réel : deux apiculteurs repartent avec la même inspection (version 1) et l
 **Pourquoi la fusion ?** « Dernière écriture gagne » aurait effacé sans bruit l'alerte varroa de A ; l'arbitrage manuel bloquerait la synchronisation en attendant qu'un humain tranche. La fusion ne perd **aucune saisie de terrain**.
 **Preuve :** la simulation automatique de deux téléphones concurrents donne **14 vérifications OK, 0 échec**.
 **Limite :** une observation supprimée par un téléphone peut réapparaître après la fusion. Nous préférons une observation en trop, que l'apiculteur peut trier, à une alerte perdue.
+
+### Parcourir l'historique d'une ruche page par page
+
+Méthode classique : « sauter les 8 980 premières inspections, puis en donner 20 ». Notre méthode : « donner les 20 inspections **qui suivent la dernière vue** » (un curseur). Mesuré sur 10 000 inspections par ruche et 50 000 au total :
+
+| | Sauter les pages précédentes | **Curseur** |
+|---|---:|---:|
+| Entrées lues pour la page 450 d'une ruche | 9 000 | **20** |
+| Entrées lues pour la page 2 000 du fil global | 40 000 (11 ms) | **20** (0 ms) |
+| Une inspection arrive pendant la lecture | **doublon** affiché | aucun doublon, rien de sauté |
+
+→ Avec le curseur, la dernière page coûte autant que la première.
 
 ---
 
@@ -152,7 +164,7 @@ Pour rejouer la démonstration depuis le début : `docker compose up -d` (l'insp
 | Phrase d'ouverture + qui stocke quoi | Architecte données (Membre 1) |
 | Index et ordre des étapes : les chiffres | Architecte données (Membre 1) |
 | API + démonstration Swagger + injection | Responsable API (Membre 2) |
-| Hors connexion : deux téléphones, conflit, fusion | Responsable Perfs & Sync (Membre 3) |
+| Hors connexion : deux téléphones, conflit, fusion ; pagination | Responsable Perfs & Sync (Membre 3) |
 | Schéma, sauvegarde, traçabilité, 3 décisions | Responsable Gouvernance (Membre 4) |
 | Redis (jour 3) | à compléter demain |
 
@@ -166,5 +178,6 @@ Pour rejouer la démonstration depuis le début : `docker compose up -d` (l'insp
 | Schéma | `docs/preuve_j2-03.md` |
 | Injection, API | `docs/preuve_j2-04_j2-05.md` |
 | Hors connexion, conflits | `docs/regle_conflits.md`, `docs/preuve_j2-06.txt` |
+| Pagination par curseur | `docs/preuve_j2-07.md` |
 | Sauvegarde | `docs/preuve_j2-08.md` |
 | Traçabilité, dictionnaire | `docs/preuve_j2-09.md`, `docs/dictionnaire.md` |

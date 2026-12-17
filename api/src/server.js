@@ -22,7 +22,7 @@ async function start() {
         { unique: true, sparse: true, name: "client_uuid_unique" }
     );
 
-        // J2-07 (Membre 3) : AJOUT - index de la pagination par curseur (regle ESR)
+    // J2-07 (Membre 3 - Perfs & Sync) : AJOUT - index de la pagination par curseur (regle ESR)
     await db.collection("inspections").createIndex(
         { ruche_id: 1, date: -1, _id: -1 },
         { name: "ruche_date_id" }

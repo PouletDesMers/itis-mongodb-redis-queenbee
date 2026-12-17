@@ -141,22 +141,100 @@ print("RU-0902 (inspection 45 j)    presente : " + codesRetenus.includes("RU-090
 print("RU-0903 (inspections 60j+5j) presente : " + codesRetenus.includes("RU-0903"));
 print("Ruches retenues hors RU-0500..RU-0899 :");
 printjson(resSansInspection.filter(r => r.code < "RU-0500" || r.code > "RU-0899"));
-// (c) Rapport par site : nombre de ruches et de ruches actives par site.
+// (c) Rapport par site : le tableau de bord du coordinateur (UC-G01).
+// Pour chaque site : ruches mesurées, moyennes des mesures, dernière mesure,
+// et inspections par état. C'est ce pipeline que Redis mettra en cache au
+// jour 3 (clé synthese:<site>) : il lit les 115 200 mesures, il coûte.
+//
+// Avec un site en paramètre, le filtre est placé EN TÊTE (règle J2-02) :
+// on récupère d'abord les codes des ruches du site, puis $match sur ruche_id
+// utilise l'index { ruche_id: 1, date: -1 } au lieu de lire toute la collection.
+function rapportParSite(site) {
+    const etapes = [];
+    if (site) {
+        const codes = db.hives.distinct("code", { site });
+        etapes.push({ $match: { ruche_id: { $in: codes } } });
+    }
+    etapes.push(
+        // 1. Une ligne par ruche : sommes et nombre de mesures (on garde des sommes
+        //    pour calculer ensuite une moyenne par site exacte, pondérée par le volume).
+        {
+            $group: {
+                _id: "$ruche_id",
+                n: { $sum: 1 },
+                somme_t: { $sum: "$temperature" },
+                somme_h: { $sum: "$humidite" },
+                somme_p: { $sum: "$poids_kg" },
+                derniere_mesure: { $max: "$date" }
+            }
+        },
+        // 2. Le site de chaque ruche (référence hives.code, index unique)
+        { $lookup: { from: "hives", localField: "_id", foreignField: "code", as: "ruche" } },
+        { $unwind: "$ruche" },
+        // 3. Une ligne par site
+        {
+            $group: {
+                _id: "$ruche.site",
+                ruches_mesurees: { $sum: 1 },
+                ruches_actives: { $sum: { $cond: ["$ruche.actif", 1, 0] } },
+                codes: { $push: "$_id" },
+                nb_mesures: { $sum: "$n" },
+                somme_t: { $sum: "$somme_t" },
+                somme_h: { $sum: "$somme_h" },
+                somme_p: { $sum: "$somme_p" },
+                derniere_mesure: { $max: "$derniere_mesure" }
+            }
+        },
+        // 4. Inspections des ruches du site, comptées par état
+        {
+            $lookup: {
+                from: "inspections",
+                let: { codes: "$codes" },
+                pipeline: [
+                    { $match: { $expr: { $in: ["$ruche_id", "$$codes"] } } },
+                    { $group: { _id: "$etat", n: { $sum: 1 } } }
+                ],
+                as: "inspections"
+            }
+        },
+        {
+            $project: {
+                _id: 0,
+                site: "$_id",
+                ruches_mesurees: 1,
+                ruches_actives: 1,
+                nb_mesures: 1,
+                temperature_moy: { $round: [{ $divide: ["$somme_t", "$nb_mesures"] }, 2] },
+                humidite_moy: { $round: [{ $divide: ["$somme_h", "$nb_mesures"] }, 1] },
+                poids_moy_kg: { $round: [{ $divide: ["$somme_p", "$nb_mesures"] }, 2] },
+                derniere_mesure: 1,
+                inspections: {
+                    $arrayToObject: {
+                        $map: { input: "$inspections", in: { k: "$$this._id", v: "$$this.n" } }
+                    }
+                }
+            }
+        },
+        { $sort: { site: 1 } }
+    );
+    return etapes;
+}
+
 print("\n=== J2-01(c) : Rapport par site ===");
+let t0 = Date.now();
+const resSites = db.measures.aggregate(rapportParSite()).toArray();
+print(`Tous les sites : ${resSites.length} sites, ${Date.now() - t0} ms`);
+print("Site | Ruches mesurées | Actives | Mesures | T moy (°C) | Humidité moy (%) | Poids moy (kg) | Dernière mesure | Inspections");
+for (const r of resSites) {
+    print([r.site, r.ruches_mesurees, r.ruches_actives, r.nb_mesures, r.temperature_moy, r.humidite_moy,
+        r.poids_moy_kg, r.derniere_mesure.toISOString().slice(0, 16), JSON.stringify(r.inspections)].join(" | "));
+}
 
-const resSites = db.hives.aggregate([
-    {
-        $group: {
-            _id: "$site",
-            nb_ruches: { $sum: 1 },
-            actives: { $sum: { $cond: ["$actif", 1, 0] } }
-        }
-    },
-    { $sort: { nb_ruches: -1, _id: 1 } }
-]).toArray();
+t0 = Date.now();
+const resKolda = db.measures.aggregate(rapportParSite("Kolda-03")).toArray();
+print(`\nUn seul site (Kolda-03), filtre en tête : ${Date.now() - t0} ms`);
+printjson(resKolda);
 
-print("Sites : " + resSites.length);
-printjson(resSites);
 // (d) Option : $unwind deplie le tableau observations (un document par observation),
 // puis on ne garde que les observations varroa avant de moyenner le niveau.
 print("\n=== J2-01(d) Option : Niveau moyen de varroa par ruche ($unwind) ===");

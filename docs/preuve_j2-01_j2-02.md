@@ -2,9 +2,12 @@
 
 Script : [`mongo/pipelines_j2.js`](../mongo/pipelines_j2.js)
 
-```powershell
-docker exec -i queenbee-mongodb mongosh queenbee --quiet < mongo/pipelines_j2.js
+```bash
+docker cp mongo/pipelines_j2.js queenbee-mongodb:/tmp/p.js
+docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/p.js
 ```
+
+(Ne pas passer le script par l'entrée standard avec `<` : mongosh le lit alors comme une console et refuse les lignes qui commencent par `.map`.)
 
 **Base mesurée (17/12/2026) :** 411 ruches, 8 inspections, 115 210 mesures (jeu volumineux J1-06 + jeu de départ).
 **Index utilisé :** `measures { ruche_id: 1, date: -1 }` (créé en J1-07).
@@ -42,18 +45,29 @@ RU-0903 montre que le pipeline regarde bien l'inspection **la plus récente** et
 
 ## J2-01 (c) · Rapport par site
 
-`$group` par `site` : nombre de ruches et nombre de ruches actives.
+C'est le tableau de bord du coordinateur : pour chaque site, l'état des ruches qui envoient des mesures. Le pipeline part des 115 200 mesures :
 
-| Site | Ruches | Actives |
-|---|---|---|
-| Dakar-01 | 54 | 52 |
-| Abidjan-02 | 53 | 53 |
-| Kolda-03 | 53 | 53 |
-| Yaounde-01 | 51 | 51 |
-| Bouake-01 | 50 | 50 |
-| Douala-01 | 50 | 50 |
-| Thies-02 | 50 | 50 |
-| Yamoussoukro-01 | 50 | 50 |
+1. `$group` par ruche (nombre de mesures, sommes, dernière date) ;
+2. `$lookup` sur `hives` par `code` (index unique `code_unique`) pour connaître le site ;
+3. `$group` par site (moyennes pondérées par le nombre de mesures) ;
+4. `$lookup` sur `inspections` (sous-pipeline) pour compter les inspections par état.
+
+Toute la collection, 8 sites, **107 ms** :
+
+| Site | Ruches mesurées | Actives | Mesures | T moy (°C) | Humidité (%) | Poids (kg) | Inspections |
+|---|---|---|---|---|---|---|---|
+| Abidjan-02 | 51 | 51 | 14 401 | 34,96 | 63,2 | 30,03 | bon : 1 |
+| Bouake-01 | 50 | 50 | 14 400 | 35,10 | 61,8 | 29,17 | — |
+| Dakar-01 | 52 | 51 | 14 404 | 35,07 | 62,4 | 30,18 | critique : 3, bon : 1 |
+| Douala-01 | 50 | 50 | 14 400 | 35,05 | 62,6 | 29,62 | — |
+| Kolda-03 | 52 | 52 | 14 405 | 34,89 | 62,3 | 30,98 | bon : 1, surveillance : 1 |
+| Thies-02 | 50 | 50 | 14 400 | 35,03 | 62,3 | 29,37 | — |
+| Yamoussoukro-01 | 50 | 50 | 14 400 | 35,00 | 63,6 | 29,87 | — |
+| Yaounde-01 | 50 | 50 | 14 400 | 35,03 | 62,6 | 29,46 | — |
+
+« Ruches mesurées » ne compte que les ruches qui ont des mesures : les ruches ajoutées par les jeux d'essai, sans capteur, n'y figurent pas.
+
+Le même pipeline accepte un site en paramètre (`rapportParSite("Kolda-03")`). Le filtre est alors placé **en tête**, sur `ruche_id` (règle démontrée en J2-02) : il utilise l'index `{ ruche_id: 1, date: -1 }` et ne lit que les mesures du site, **34 ms** au lieu de 107. C'est ce résultat que Redis mettra en cache au jour 3 (clé `synthese:<site>`).
 
 ## J2-01 (d) · Option : niveau moyen de varroa par ruche (`$unwind`)
 
