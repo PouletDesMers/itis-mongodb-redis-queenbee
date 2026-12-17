@@ -131,3 +131,61 @@ export function validateInspection(body) {
         }
     };
 }
+
+// Exportee pour verifier le :client_uuid de l'URL dans app.js
+export function isValidUuid(value) {
+    return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+export function validateInspectionUpdate(body) {
+    // 1. Le corps doit etre un objet JSON (pas un tableau, pas null)
+    if (!isRecord(body)) {
+        return { error: "Le corps de la requête doit être un objet JSON." };
+    }
+
+    // 2. Protection contre l'injection d'operateurs (J2-04) : { "$ne": ... }
+    if (hasUnsafeKeys(body)) {
+        return { error: "Les clés commençant par $ ou contenant un point sont interdites." };
+    }
+
+    // 3. Liste blanche : seuls ces 3 champs sont modifiables.
+    //    ruche_id / date / client_uuid sont refuses -> on ne deplace pas une inspection.
+    if (!hasOnlyKeys(body, ["version", "etat", "observations"])) {
+        return { error: "Le corps contient un champ non autorisé." };
+    }
+
+    // 4. version = la version de depart du client (verrouillage optimiste).
+    //    Entier >= 1 car toute inspection est creee en version 1.
+    if (!Number.isInteger(body.version) || body.version < 1) {
+        return { error: "version doit être un entier supérieur ou égal à 1." };
+    }
+
+    // 5. etat : valeurs autorisees uniquement
+    if (!["bon", "surveillance", "critique"].includes(body.etat)) {
+        return { error: "etat doit être bon, surveillance ou critique." };
+    }
+
+    // 6. observations : tableau de 0 a 50 elements,
+    //    chacun valide ET nettoye par validateObservation (reutilisee)
+    if (!Array.isArray(body.observations) || body.observations.length > 50) {
+        return { error: "observations doit être un tableau de 0 à 50 éléments." };
+    }
+
+    const observations = [];
+    for (let index = 0; index < body.observations.length; index++) {
+        const result = validateObservation(body.observations[index], index);
+        if (result.error) {
+            return result;
+        }
+        observations.push(result.value);
+    }
+
+    // Valeur propre renvoyee a la route PUT
+    return {
+        value: {
+            version: body.version,
+            etat: body.etat,
+            observations
+        }
+    };
+}

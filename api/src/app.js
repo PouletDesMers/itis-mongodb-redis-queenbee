@@ -1,6 +1,8 @@
 import express from "express";
 import { ObjectId } from "mongodb";
-import { validateInspection } from "./validation.js";
+//import { validateInspection } from "./validation.js";
+// J2-06 (Membre 3) : MODIFIE - ajout de validateInspectionUpdate et isValidUuid
+import { validateInspection, validateInspectionUpdate, isValidUuid } from "./validation.js";
 
 function sameInspection(existing, requested) {
     return existing.ruche_id === requested.ruche_id
@@ -27,6 +29,32 @@ function serializeInspection(inspection) {
         ...inspection,
         _id: inspection._id.toString()
     };
+}
+
+// J2-06 (Membre 3 - Perfs & Sync) : AJOUT - regle de resolution des conflits
+// Regle choisie : FUSION DES OBSERVATIONS
+
+const GRAVITE = { bon: 0, surveillance: 1, critique: 2 };
+
+// Renvoie l'etat le plus grave des deux
+function plusGrave(etatA, etatB) {
+    return GRAVITE[etatB] > GRAVITE[etatA] ? etatB : etatA;
+}
+
+// Union des observations 
+// celles du client qui n'existent pas deja 
+function fusionnerObservations(serveur, client) {
+    const resultat = [...serveur];
+    const dejaVues = new Set(serveur.map((obs) => JSON.stringify(obs)));
+
+    for (const obs of client) {
+        const cle = JSON.stringify(obs);
+        if (!dejaVues.has(cle)) {
+            resultat.push(obs);
+            dejaVues.add(cle);
+        }
+    }
+    return resultat;
 }
 
 export function createApp({ db }) {
@@ -102,6 +130,112 @@ export function createApp({ db }) {
                 inspection: serializeInspection(existing)
             });
         } catch (error) {
+            next(error);
+        }
+    });
+
+      
+    // J2-06 (Membre 3 - Perfs & Sync) : AJOUT - modification hors connexion
+   
+    app.put("/inspections/:client_uuid", async (req, res, next) => {
+        // 1. L'UUID de l'URL doit etre valide
+        if (!isValidUuid(req.params.client_uuid)) {
+            res.status(400).json({ error: "client_uuid doit être un UUID valide." });
+            return;
+        }
+
+        // 2. Le corps doit etre valide (etape 2a)
+        const validation = validateInspectionUpdate(req.body);
+        if (validation.error) {
+            res.status(400).json({ error: validation.error });
+            return;
+        }
+
+        const clientUuid = req.params.client_uuid.toLowerCase();
+        const { version, etat, observations } = validation.value;
+
+        try {
+            // 3. Tentative directe : la base est-elle toujours dans la version du client ?
+            const updated = await inspections.findOneAndUpdate(
+                { client_uuid: clientUuid, version },
+                {
+                    $set: { etat, observations, modifie_le: new Date() },
+                    $inc: { version: 1 }
+                },
+                { returnDocument: "after" }
+            );
+
+            // 4. Succes direct : pas de conflit
+            if (updated) {
+                res.status(200).json({ fusion: false, inspection: serializeInspection(updated) });
+                return;
+            }
+
+            // 5. CONFLIT detecte -> resolution par FUSION 
+            for (let essai = 1; essai <= 3; essai++) {
+                const current = await inspections.findOne({ client_uuid: clientUuid });
+
+                // 5a. L'inspection n'existe pas
+                if (!current) {
+                    res.status(404).json({ error: "Inspection introuvable." });
+                    return;
+                }
+
+                // 5b. Version annoncee impossible 
+                if (version > current.version) {
+                    res.status(409).json({
+                        error: "Version inconnue du serveur.",
+                        code: "VERSION_INCONNUE",
+                        version_envoyee: version,
+                        version_serveur: current.version
+                    });
+                    return;
+                }
+
+                // 5c. Calcul de la fusion
+                const etatFusionne = plusGrave(current.etat, etat);
+                const observationsFusionnees = fusionnerObservations(current.observations ?? [], observations);
+
+                // 5d. Rejeu : la fusion n'apporte rien de nouveau -> pas d'ecriture
+                if (etatFusionne === current.etat
+                    && JSON.stringify(observationsFusionnees) === JSON.stringify(current.observations)) {
+                    res.status(200).json({ fusion: false, replayed: true, inspection: serializeInspection(current) });
+                    return;
+                }
+
+                // 5e. Ecriture de la fusion, protegee elle aussi par la version lue
+                const merged = await inspections.findOneAndUpdate(
+                    { client_uuid: clientUuid, version: current.version },
+                    {
+                        $set: {
+                            etat: etatFusionne,
+                            observations: observationsFusionnees,
+                            modifie_le: new Date(),
+                            derniere_resolution: {
+                                regle: "fusion",
+                                version_client: version,
+                                version_serveur: current.version,
+                                le: new Date()
+                            }
+                        },
+                        $inc: { version: 1 }
+                    },
+                    { returnDocument: "after" }
+                );
+
+                if (merged) {
+                    res.status(200).json({ fusion: true, inspection: serializeInspection(merged) });
+                    return;
+                }
+                // sinon : quelqu'un a ecrit pendant la fusion -> on recommence
+            }
+
+            // 6. Trop d'ecritures concurrentes : le client devra reessayer
+            res.status(409).json({
+                error: "Trop d'écritures concurrentes, réessayer plus tard.",
+                code: "VERSION_CONFLICT"
+            });
+                } catch (error) {
             next(error);
         }
     });

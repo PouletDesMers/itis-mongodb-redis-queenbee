@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "etat": "critique",
+  "observations": [
+    { "type": "couvain", "etat": "compact" },
+    { "type": "varroa", "niveau": 6 }
+  ]
+}

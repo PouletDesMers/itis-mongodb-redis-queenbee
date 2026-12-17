@@ -1,0 +1,11 @@
+{
+  "client_uuid": "7cd3b314-91ff-4f22-a61a-20a63f7f85cc",
+  "ruche_id": "RU-0201",
+  "date": "2026-12-17T10:00:00.000Z",
+  "etat": "critique",
+  "observations": [
+    { "type": "couvain", "etat": "compact" },
+    { "type": "varroa", "niveau": 2, "photos": ["varroa_test.jpg"] },
+    { "type": "note", "texte": "Inspection de demonstration." }
+  ]
+}

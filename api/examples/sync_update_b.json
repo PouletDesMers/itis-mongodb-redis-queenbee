@@ -1,0 +1,10 @@
+{
+  "version": 99,
+  "etat": "surveillance",
+  "observations": [
+    { "type": "couvain", "etat": "compact" },
+    { "type": "varroa", "niveau": 2, "photos": ["varroa_test.jpg"] },
+    { "type": "note", "texte": "Inspection de demonstration." },
+    { "type": "note", "texte": "Frelons observes pres de l'entree." }
+  ]
+}
