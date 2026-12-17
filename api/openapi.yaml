@@ -17,6 +17,11 @@ info:
       → `400`. Le schéma JSON de MongoDB (J2-03) refait le contrôle en dernier rempart.
     - **Protection contre l'injection** : toute clé commençant par un dollar (ex. `$ne`) ou contenant un point
       est refusée (ex. `{"$ne": null}`) → `400`.
+    - **Cohérence** : une donnée bien formée mais **impossible** est refusée → `422`, avec
+      le nom de la règle (`regle`) : date dans le futur, -2 °C dans une ruche au Sénégal
+      en décembre (référentiel climatique par site et par mois), saut de 15 °C en
+      15 minutes, varroa à 8/10 déclaré « bon »… Les **doublons** sont refusés → `409`
+      (`DOUBLON`), et MongoDB les rend impossibles par des index uniques.
     - **Traçabilité** : chaque inspection reçoit `auteur`, `origine`, `cree_le`,
       `modifie_le`, `version`. Chaque refus est journalisé (collection `rejets`,
       sans le corps brut, conservé 90 jours).
@@ -29,6 +34,8 @@ servers:
 tags:
   - name: Inspections
     description: Saisie, synchronisation hors connexion et lecture des inspections (J2-05, J2-06, J2-09)
+  - name: Mesures
+    description: Réception des mesures capteurs, avec contrôle de cohérence (site, saison, continuité)
   - name: Ruches
     description: Inspections d'une ruche, pagination par curseur (J2-07)
   - name: Supervision
@@ -110,6 +117,35 @@ paths:
                   date: "2026-12-17T10:00:00.000Z"
                   etat: bon
                   observations: []
+              doublon:
+                summary: Même inspection que « valide », autre client_uuid (409 DOUBLON, après « valide »)
+                value:
+                  client_uuid: 9a4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  auteur: u-1042
+                  origine: app_terrain
+                  date: "2026-12-17T10:00:00.000Z"
+                  etat: bon
+                  observations:
+                    - { type: couvain, etat: compact }
+                    - { type: varroa, niveau: 2, photos: [varroa_test.jpg] }
+                    - { type: note, texte: Inspection de demonstration. }
+              varroa_incoherent:
+                summary: Varroa 8/10 déclaré « bon » (422 VARROA_INCOHERENT)
+                value:
+                  client_uuid: 9b4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  date: "2026-12-17T10:30:00.000Z"
+                  etat: bon
+                  observations: [{ type: varroa, niveau: 8 }]
+              date_future:
+                summary: Inspection datée de 2030 (422 DATE_FUTURE)
+                value:
+                  client_uuid: 9c4d8c64-cfcc-4c69-b4eb-3af50ae36dcb
+                  ruche_id: RU-0142
+                  date: "2030-06-01T10:00:00.000Z"
+                  etat: bon
+                  observations: []
       responses:
         "201":
           description: Inspection créée
@@ -151,13 +187,24 @@ paths:
               schema: { $ref: "#/components/schemas/Erreur" }
               example: { error: Ruche introuvable. }
         "409":
-          description: Le client_uuid est déjà utilisé par une inspection différente
+          description: |
+            `IDEMPOTENCY_CONFLICT` : le client_uuid est déjà utilisé par une inspection différente.
+            `DOUBLON` : la même inspection (ruche, date, état, observations) existe déjà sous un autre client_uuid.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Erreur" }
               example:
                 error: Une inspection différente utilise déjà ce client_uuid.
                 code: IDEMPOTENCY_CONFLICT
+        "422":
+          description: Inspection bien formée mais incohérente (DATE_FUTURE, DATE_TROP_ANCIENNE, VARROA_INCOHERENT)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example:
+                error: "Un niveau varroa de 8/10 ne peut pas être déclaré « bon » (seuil d'alerte : 7)."
+                code: INCOHERENT
+                regle: VARROA_INCOHERENT
 
   /inspections/{id}:
     get:
@@ -275,6 +322,86 @@ paths:
                 code: VERSION_INCONNUE
                 version_envoyee: 99
                 version_serveur: 1
+        "422":
+          description: État incompatible avec les observations envoyées (VARROA_INCOHERENT)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+
+  /mesures:
+    post:
+      tags: [Mesures]
+      summary: Recevoir une mesure capteur (contrôle de cohérence)
+      description: |
+        Une mesure bien formée n'est pas forcément **possible**. Avant d'écrire, l'API vérifie :
+
+        | Règle | Refus si… |
+        |---|---|
+        | `TEMPERATURE_IMPOSSIBLE` | sous le minimum plausible du **site et du mois** (référentiel `sites_ref` : 9 °C à Kolda en décembre, 17 °C à Douala…) ou au-dessus de 50 °C |
+        | `SAUT_TEMPERATURE` / `SAUT_POIDS` | plus de 10 °C ou 20 kg d'écart avec une mesure de la même ruche à moins d'une heure |
+        | `POIDS_IMPOSSIBLE` | ruche de moins de 5 kg ou de plus de 150 kg |
+        | `DATE_FUTURE` / `DATE_TROP_ANCIENNE` | dans le futur (plus de 5 min) ou de plus de 30 jours |
+        | `SITE_SANS_REFERENTIEL` | le site de la ruche n'a pas de référentiel : impossible de contrôler |
+
+        **Doublons** : une seule mesure par ruche et par instant (index unique MongoDB).
+        La même mesure renvoyée → `200` (`replayed: true`) ; une autre valeur au même instant → `409 DOUBLON`.
+
+        Démonstration : `valide` (201), encore `valide` (200), `doublon` (409), `moins_2_degres_kolda` (422), `saut_capteur` (422).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Mesure" }
+            examples:
+              valide:
+                summary: Mesure plausible à Kolda (201 la 1re fois, 200 ensuite)
+                value: { ruche_id: RU-0142, date: "2026-12-17T12:00:00.000Z", temperature: 35.1, humidite: 62, poids_kg: 28.9 }
+              doublon:
+                summary: Même ruche, même instant, autre valeur (409 DOUBLON, après « valide »)
+                value: { ruche_id: RU-0142, date: "2026-12-17T12:00:00.000Z", temperature: 34.0, humidite: 62, poids_kg: 28.9 }
+              moins_2_degres_kolda:
+                summary: -2 °C à Kolda (Sénégal) en décembre (422 TEMPERATURE_IMPOSSIBLE)
+                value: { ruche_id: RU-0142, date: "2026-12-17T05:00:00.000Z", temperature: -2, humidite: 70, poids_kg: 28.5 }
+              saut_capteur:
+                summary: 35 °C puis 22 °C en 15 minutes (422 SAUT_TEMPERATURE, après « valide »)
+                value: { ruche_id: RU-0142, date: "2026-12-17T12:15:00.000Z", temperature: 22, humidite: 62, poids_kg: 28.9 }
+              mal_formee:
+                summary: Humidité à 150 % (400)
+                value: { ruche_id: RU-0142, date: "2026-12-17T12:30:00.000Z", temperature: 35, humidite: 150, poids_kg: 28.9 }
+      responses:
+        "201":
+          description: Mesure enregistrée
+          content:
+            application/json:
+              example:
+                replayed: false
+                mesure: { _id: 6b25a0c1e849ced7246f9000, ruche_id: RU-0142, date: "2026-12-17T12:00:00.000Z", temperature: 35.1, humidite: 62, poids_kg: 28.9 }
+        "200":
+          description: "Même mesure renvoyée par le capteur — aucun doublon créé (`replayed: true`)"
+        "400":
+          description: Mesure mal formée (type, champ inconnu, humidité hors 0-100, opérateur MongoDB)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "404":
+          description: La ruche n'existe pas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "409":
+          description: Une autre mesure existe déjà pour cette ruche à cet instant (DOUBLON)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "422":
+          description: Mesure bien formée mais impossible dans son contexte
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+              example:
+                error: "-2 °C est impossible dans une ruche de Kolda-03 (Sénégal) en décembre : minimum plausible 9 °C."
+                code: INCOHERENT
+                regle: TEMPERATURE_IMPOSSIBLE
 
   /ruches/{id}/inspections:
     get:
@@ -437,3 +564,14 @@ components:
       properties:
         error: { type: string }
         code: { type: string }
+        regle: { type: string, description: "Règle de cohérence enfreinte (réponses 422)" }
+    Mesure:
+      type: object
+      required: [ruche_id, date, temperature, humidite, poids_kg]
+      additionalProperties: false
+      properties:
+        ruche_id: { type: string, pattern: "^RU-[0-9]{4}$", example: RU-0142 }
+        date: { type: string, format: date-time }
+        temperature: { type: number, description: "°C, intérieur de la ruche" }
+        humidite: { type: number, minimum: 0, maximum: 100, description: "%" }
+        poids_kg: { type: number, exclusiveMinimum: true, minimum: 0 }

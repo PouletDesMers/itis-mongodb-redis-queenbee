@@ -3,6 +3,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { randomUUID } from "node:crypto";
 import { MongoClient } from "mongodb";
 import { createApp } from "../src/app.js";
+import { controlerMesure } from "../src/coherence.js";
 
 const mongoUri = process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27017";
 const mongoHost = new URL(mongoUri).hostname;
@@ -24,6 +25,17 @@ const validInspection = () => ({
     ]
 });
 
+// Référentiel climatique de Kolda (Sénégal), comme mongo/referentiel_sites.js
+const koldaRef = {
+    _id: "Kolda-03",
+    pays: "Sénégal",
+    temperature_min_par_mois: [9, 11, 13, 15, 17, 17, 16, 16, 16, 16, 12, 9],
+    temperature_max_ruche: 50
+};
+
+// Date récente arrondie à la minute (les règles refusent le futur et le trop ancien)
+const ilYa = (minutes) => new Date(Math.floor(Date.now() / 60000) * 60000 - minutes * 60000).toISOString();
+
 describe("API QueenBee", () => {
     let client;
     let db;
@@ -34,11 +46,17 @@ describe("API QueenBee", () => {
         client = new MongoClient(mongoUri);
         await client.connect();
         db = client.db(databaseName);
-        await db.collection("hives").insertOne({ code: hiveCode });
+        await db.collection("hives").insertMany([
+            { code: hiveCode },
+            { code: "RU-9990", site: "Kolda-03", actif: true },
+            { code: "RU-9992", site: "Lune-01", actif: true }
+        ]);
+        await db.collection("sites_ref").insertOne(koldaRef);
         await db.collection("inspections").createIndex(
             { client_uuid: 1 },
             { unique: true, sparse: true }
         );
+        await db.collection("measures").createIndex({ ruche_id: 1, date: -1 }, { unique: true });
 
         server = createApp({ db }).listen(0, "127.0.0.1");
         await new Promise((resolve, reject) => {
@@ -50,6 +68,7 @@ describe("API QueenBee", () => {
 
     beforeEach(async () => {
         await db.collection("inspections").deleteMany({});
+        await db.collection("measures").deleteMany({});
         await db.collection("rejets").deleteMany({});
     });
 
@@ -170,8 +189,10 @@ describe("API QueenBee", () => {
 
         const sansAuteur = await request("/inspections", {
             method: "POST",
-            body: JSON.stringify(validInspection())
+            // autre date : la même inspection serait refusée comme doublon
+            body: JSON.stringify({ ...validInspection(), date: "2026-12-17T11:00:00.000Z" })
         });
+        assert.equal(sansAuteur.status, 201);
         const defaut = (await sansAuteur.json()).inspection;
         assert.equal(defaut.auteur, "u-anonyme");
         assert.equal(defaut.origine, "api");
@@ -235,7 +256,7 @@ describe("API QueenBee", () => {
         assert.equal(contrat.openapi, "3.0.3");
         assert.deepEqual(
             Object.keys(contrat.paths).sort(),
-            ["/health", "/inspections", "/inspections/{id}", "/ruches/{id}/inspections"]
+            ["/health", "/inspections", "/inspections/{id}", "/mesures", "/ruches/{id}/inspections"]
         );
     });
 
@@ -243,11 +264,17 @@ describe("API QueenBee", () => {
     it("pagine par curseur (date, _id) sans doublon ni saut (J2-07)", async () => {
         // 5 inspections, dont deux à la même date : le _id départage l'ordre.
         const dates = ["01", "02", "03", "03", "04"];
-        for (const heure of dates) {
-            await request("/inspections", {
+        for (const [rang, heure] of dates.entries()) {
+            // contenu différent à chaque fois : deux inspections identiques seraient un doublon
+            const response = await request("/inspections", {
                 method: "POST",
-                body: JSON.stringify({ ...validInspection(), date: `2026-12-17T${heure}:00:00.000Z` })
+                body: JSON.stringify({
+                    ...validInspection(),
+                    date: `2026-12-17T${heure}:00:00.000Z`,
+                    observations: [{ type: "note", texte: `Visite ${rang}` }]
+                })
             });
+            assert.equal(response.status, 201);
         }
 
         const vus = [];
@@ -295,12 +322,17 @@ describe("API QueenBee", () => {
     
     // J2-07 (Membre 3 - Perfs & Sync) : AJOUT - parcours complet par curseur
     it("parcourt toutes les inspections par curseur sans doublon ni oubli (J2-07)", async () => {
-        // 5 inspections dont 2 a la MEME date -> le departage par _id est teste
+        // 5 inspections dont 2 a la MEME date -> le departage par _id est teste.
+        // Etats differents : sinon la regle anti-doublon (409 DOUBLON) refuserait la 2e.
         const heures = ["01", "02", "02", "03", "04"];
-        for (const heure of heures) {
+        for (const [index, heure] of heures.entries()) {
             await request("/inspections", {
                 method: "POST",
-                body: JSON.stringify({ ...validInspection(), date: `2026-12-17T${heure}:00:00.000Z` })
+                body: JSON.stringify({
+                    ...validInspection(),
+                    date: `2026-12-17T${heure}:00:00.000Z`,
+                    etat: index % 2 === 0 ? "bon" : "surveillance"
+                })
             });
         }
 
@@ -321,5 +353,98 @@ describe("API QueenBee", () => {
 
         const invalide = await request(`/ruches/${hiveCode}/inspections?cursor=abc`);
         assert.equal(invalide.status, 400);
+    });
+
+    // ---- Contrôles de cohérence : données possibles, logiques, sans doublon ----
+
+    it("refuse une inspection incohérente (422) : futur, trop ancienne, varroa contradictoire", async () => {
+        const cas = [
+            [{ ...validInspection(), date: "2099-01-01T10:00:00.000Z" }, "DATE_FUTURE"],
+            [{ ...validInspection(), date: "2020-01-01T10:00:00.000Z" }, "DATE_TROP_ANCIENNE"],
+            [{ ...validInspection(), observations: [{ type: "varroa", niveau: 8 }] }, "VARROA_INCOHERENT"]
+        ];
+        for (const [corps, regle] of cas) {
+            const response = await request("/inspections", { method: "POST", body: JSON.stringify(corps) });
+            assert.equal(response.status, 422, regle);
+            assert.equal((await response.json()).regle, regle);
+        }
+        assert.equal(await db.collection("inspections").countDocuments(), 0, "rien n'est écrit");
+        assert.equal(await db.collection("rejets").countDocuments({ code_http: 422 }), 3, "refus journalisés");
+
+        // Même règle pour une modification hors connexion
+        const creee = validInspection();
+        await request("/inspections", { method: "POST", body: JSON.stringify(creee) });
+        const put = await request(`/inspections/${creee.client_uuid}`, {
+            method: "PUT",
+            body: JSON.stringify({ version: 1, etat: "bon", observations: [{ type: "varroa", niveau: 9 }] })
+        });
+        assert.equal(put.status, 422);
+    });
+
+    it("refuse le doublon d'une inspection envoyée avec un autre client_uuid (409)", async () => {
+        const premiere = validInspection();
+        assert.equal((await request("/inspections", { method: "POST", body: JSON.stringify(premiere) })).status, 201);
+
+        const copie = { ...premiere, client_uuid: randomUUID() };
+        const response = await request("/inspections", { method: "POST", body: JSON.stringify(copie) });
+        assert.equal(response.status, 409);
+        assert.equal((await response.json()).code, "DOUBLON");
+        assert.equal(await db.collection("inspections").countDocuments(), 1);
+    });
+
+    it("accepte une mesure plausible, rejoue sans doublon et refuse un doublon différent", async () => {
+        const mesure = { ruche_id: "RU-9990", date: ilYa(60), temperature: 35.2, humidite: 62, poids_kg: 30.5 };
+        const envoyer = (corps) => request("/mesures", { method: "POST", body: JSON.stringify(corps) });
+
+        assert.equal((await envoyer(mesure)).status, 201);
+        const rejeu = await envoyer(mesure);
+        assert.equal(rejeu.status, 200);
+        assert.equal((await rejeu.json()).replayed, true);
+
+        const autre = await envoyer({ ...mesure, temperature: 34.1 });
+        assert.equal(autre.status, 409);
+        assert.equal((await autre.json()).code, "DOUBLON");
+        assert.equal(await db.collection("measures").countDocuments(), 1);
+    });
+
+    it("refuse une mesure impossible dans son contexte (422)", async () => {
+        const base = { ruche_id: "RU-9990", date: ilYa(120), temperature: 35, humidite: 60, poids_kg: 30 };
+        const envoyer = (corps) => request("/mesures", { method: "POST", body: JSON.stringify(corps) });
+        assert.equal((await envoyer(base)).status, 201);
+
+        const cas = [
+            [{ ...base, date: ilYa(30), temperature: -2 }, "TEMPERATURE_IMPOSSIBLE"],
+            [{ ...base, date: ilYa(30), temperature: 72 }, "TEMPERATURE_IMPOSSIBLE"],
+            [{ ...base, date: ilYa(105), temperature: 22 }, "SAUT_TEMPERATURE"],
+            [{ ...base, date: ilYa(105), poids_kg: 55 }, "SAUT_POIDS"],
+            [{ ...base, date: ilYa(30), poids_kg: 2 }, "POIDS_IMPOSSIBLE"],
+            [{ ...base, date: "2099-01-01T00:00:00.000Z" }, "DATE_FUTURE"],
+            [{ ...base, date: "2026-01-01T00:00:00.000Z" }, "DATE_TROP_ANCIENNE"]
+        ];
+        for (const [corps, regle] of cas) {
+            const response = await envoyer(corps);
+            assert.equal(response.status, 422, regle);
+            const body = await response.json();
+            assert.equal(body.regle, regle);
+            assert.equal(body.code, "INCOHERENT");
+        }
+        assert.equal(await db.collection("measures").countDocuments(), 1, "seule la mesure plausible est en base");
+
+        assert.equal((await envoyer({ ...base, humidite: 150 })).status, 400, "mal formée : 400");
+        assert.equal((await envoyer({ ...base, ruche_id: "RU-0000" })).status, 404);
+        const sansReferentiel = await envoyer({ ...base, ruche_id: "RU-9992" });
+        assert.equal(sansReferentiel.status, 422);
+        assert.equal((await sansReferentiel.json()).regle, "SITE_SANS_REFERENTIEL");
+    });
+
+    it("tient compte de la saison : 10 °C possible à Kolda en janvier, pas en juillet", () => {
+        const ruche = { code: "RU-9990", site: "Kolda-03", actif: true };
+        const maintenant = new Date("2026-07-20T12:00:00Z");
+        const mesure = (date) => ({ ruche_id: "RU-9990", date: new Date(date), temperature: 10, humidite: 60, poids_kg: 30 });
+
+        assert.equal(controlerMesure(mesure("2026-01-15T05:00:00Z"),
+            { ruche, site: koldaRef, maintenant: new Date("2026-01-20T12:00:00Z") }), null);
+        assert.equal(controlerMesure(mesure("2026-07-15T05:00:00Z"),
+            { ruche, site: koldaRef, maintenant }).regle, "TEMPERATURE_IMPOSSIBLE");
     });
 });

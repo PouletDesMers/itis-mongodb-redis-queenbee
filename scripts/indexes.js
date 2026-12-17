@@ -54,7 +54,8 @@ reportMeasure(
 );
 
 print("\nCreation de l'index compose { ruche_id: 1, date: -1 }");
-print("Index : " + db.measures.createIndex({ ruche_id: 1, date: -1 }));
+// unique : un capteur ne produit pas deux mesures pour la même ruche au même instant
+print("Index : " + db.measures.createIndex({ ruche_id: 1, date: -1 }, { unique: true }));
 
 reportMeasure(
     "Apres index",

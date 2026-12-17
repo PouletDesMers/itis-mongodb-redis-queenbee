@@ -8,6 +8,7 @@ export MSYS_NO_PATHCONV=1   # Git Bash (Windows) : ne pas convertir /tmp en chem
 cd "$(dirname "$0")/.."
 cat mongo/schemas/measures.schema.js \
     mongo/schemas/inspections.schema.js \
+    mongo/schemas/hives.schema.js \
     mongo/schemas/appliquer_schemas.js \
   | docker exec -i queenbee-mongodb sh -c 'cat > /tmp/appliquer_schemas.js'
 docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/appliquer_schemas.js

@@ -65,9 +65,29 @@ Champs facultatifs de traçabilité (J2-09) : `auteur` (identifiant pseudonyme
 brut ni l'IP, rétention 90 jours par index TTL).
 
 Réponses principales : `201` créé, `200` rejoué, `400` entrée invalide,
-`404` ruche inconnue, `409` UUID réutilisé avec un contenu différent.
+`404` ruche inconnue, `409` UUID réutilisé avec un contenu différent
+(`IDEMPOTENCY_CONFLICT`) ou même inspection sous un autre UUID (`DOUBLON`),
+`422` inspection incohérente (`DATE_FUTURE`, `DATE_TROP_ANCIENNE`,
+`VARROA_INCOHERENT`).
 `client_uuid` reçoit un index unique sparse ; les inspections existantes sans
 ce champ restent lisibles.
+
+### `POST /mesures`
+
+Reçoit une mesure capteur `{ ruche_id, date, temperature, humidite, poids_kg }`
+et vérifie qu'elle est **possible** avant de l'écrire (`api/src/coherence.js`) :
+température plausible pour le site et le mois (référentiel `sites_ref`), pas de
+saut de plus de 10 °C ou 20 kg en une heure, poids de 5 à 150 kg, date ni future
+ni de plus de 30 jours. Sinon `422` avec la règle enfreinte, ex. :
+
+```json
+{ "error": "-2 °C est impossible dans une ruche de Kolda-03 (Sénégal) en décembre : minimum plausible 9 °C.",
+  "code": "INCOHERENT", "regle": "TEMPERATURE_IMPOSSIBLE" }
+```
+
+Doublons : index unique `{ ruche_id, date }`. La même mesure renvoyée répond
+`200` (`replayed: true`), une autre valeur au même instant `409 DOUBLON`.
+Détail des règles : [`docs/controle_coherence.md`](../docs/controle_coherence.md).
 
 ### `GET /inspections/:id`
 
@@ -128,6 +148,7 @@ npm.cmd test
 ```
 
 Les tests créent une base `queenbee_api_test_*` isolée, couvrent les codes
-`201`, `200`, `400`, `404` et `409`, toutes les routes, la pagination par
+`201`, `200`, `400`, `404`, `409` et `422`, toutes les routes, la pagination par
 curseur, le rejet de l'opérateur, les champs de traçabilité, le journal des
-rejets (POST et PUT) et la page Swagger. La base temporaire est supprimée en fin de test.
+rejets (POST et PUT), les contrôles de cohérence et de doublons, et la page
+Swagger (16 tests). La base temporaire est supprimée en fin de test.

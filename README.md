@@ -35,8 +35,10 @@ Client (navigateur, Swagger, curl)
 
 Ce que fait `mongo-init` à chaque `docker compose up` (rejouable sans risque) :
 import du jeu de départ si la base est vide, génération des 115 200 mesures
-(J1-06) si elles manquent, index (J1-07), schémas JSON (J2-03), remise à zéro
-de l'inspection de démonstration Swagger.
+(J1-06) si elles manquent, référentiel climatique des sites et index (J1-07,
+doublons impossibles), schémas JSON (J2-03), remise à zéro de la démonstration
+Swagger, puis **contrôle de cohérence de toute la base** (bilan dans
+`docker logs queenbee-mongo-init`).
 
 | Besoin | Commande |
 |---|---|
@@ -64,11 +66,12 @@ de l'inspection de démonstration Swagger.
 | Rapport par site (J2-01 c) | 8 sites en 107 ms ; un seul site en **34 ms** (filtre en tête) |
 | Schéma (J2-03) | 115 210 mesures conformes ; **9 documents invalides refusés** |
 | Injection (J2-04) | route vulnérable : connexion sans mot de passe ; route corrigée : **400** |
-| API (J2-05) | 201 / 200 rejeu / 400 / 404 / 409 ; **11 tests sur 11** |
+| API (J2-05) | 201 / 200 rejeu / 400 / 404 / 409 / 422 |
 | Hors connexion (J2-06) | deux téléphones concurrents fusionnés sans perte ; simulation **14 OK** |
 | Pagination (J2-07) | page 450 : `skip` lit 9 000 entrées, le curseur **20** ; aucun doublon |
 | Sauvegarde (J2-08) | **115 633 documents avant et après** restauration |
 | Traçabilité (J2-09) | auteur pseudonyme, origine, dates ; journal des refus sans contenu, purgé à 90 jours |
+| Cohérence des données | -2 °C à Kolda en décembre → **422** ; doublons impossibles (index uniques) ; audit de la base : 0 doublon, 0 valeur impossible ; **16 tests sur 16** |
 
 Synthèse pour l'oral : [`presentation/synthese_j1_j2.md`](presentation/synthese_j1_j2.md).
 
@@ -455,6 +458,7 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
 | J2-06 | `node scripts/simulate_sync.js` (API démarrée) | [`docs/regle_conflits.md`](docs/regle_conflits.md), [`docs/preuve_j2-06.txt`](docs/preuve_j2-06.txt) |
 | J2-07 | `docker cp mongo/pagination_j2-07.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh --quiet --file /tmp/p.js` ; complément : `scripts/generate_inspections.js` puis `scripts/explain_pagination.js` | [`docs/preuve_j2-07.md`](docs/preuve_j2-07.md), [`docs/rapport_pagination.md`](docs/rapport_pagination.md) |
 | J2-08 | `./scripts/backup.sh` | [`docs/preuve_j2-08.md`](docs/preuve_j2-08.md) |
+| Cohérence | `docker cp mongo/controle_coherence.js queenbee-mongodb:/tmp/c.js` puis `docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/c.js` | [`docs/controle_coherence.md`](docs/controle_coherence.md) |
 | J2-09 | `mongo/indicateur_rejets.js` | [`docs/preuve_j2-09.md`](docs/preuve_j2-09.md), [`docs/dictionnaire.md`](docs/dictionnaire.md) |
 
 Appliquer les schémas (J2-03) **après** la génération des mesures (J1-06) :

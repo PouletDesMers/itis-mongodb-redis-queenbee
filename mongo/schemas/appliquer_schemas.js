@@ -7,7 +7,7 @@
 // collMod ne revalide pas les documents existants : on les compte donc d'abord
 // avec le même schéma en filtre, pour savoir si la base est saine.
 
-for (const [nom, schema] of [["measures", measuresSchema], ["inspections", inspectionsSchema]]) {
+for (const [nom, schema] of [["measures", measuresSchema], ["inspections", inspectionsSchema], ["hives", hivesSchema]]) {
     const nonConformes = db[nom].countDocuments({ $nor: [schema] });
     print(`[${nom}] documents existants non conformes : ${nonConformes}`);
     const res = db.runCommand({
@@ -19,7 +19,7 @@ for (const [nom, schema] of [["measures", measuresSchema], ["inspections", inspe
     print(`[${nom}] collMod : ok=${res.ok}`);
 }
 
-const opts = db.getCollectionInfos({ name: { $in: ["measures", "inspections"] } }).map(c => `${c.name} -> ${c.options.validationLevel}/${c.options.validationAction}, champs requis : ${c.options.validator.$jsonSchema.required.join(", ")}`);
+const opts = db.getCollectionInfos({ name: { $in: ["measures", "inspections", "hives"] } }).map(c => `${c.name} -> ${c.options.validationLevel}/${c.options.validationAction}, champs requis : ${c.options.validator.$jsonSchema.required.join(", ")}`);
 print("\nValidateurs actifs :");
 opts.forEach(l => print("  " + l));
 

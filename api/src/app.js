@@ -4,7 +4,9 @@ import { ObjectId } from "mongodb";
 import swaggerUi from "swagger-ui-express";
 import { parse as parseYaml } from "yaml";
 // J2-06 (Membre 3) : ajout de validateInspectionUpdate et isValidUuid
-import { validateInspection, validateInspectionUpdate, isValidUuid } from "./validation.js";
+import { validateInspection, validateInspectionUpdate, isValidUuid, validateMesure } from "./validation.js";
+// Contrôles de cohérence métier (422) : la donnée est bien formée, mais est-elle possible ?
+import { controlerInspection, controlerEtat, controlerMesure, SEUILS } from "./coherence.js";
 
 function sameInspection(existing, requested) {
     return existing.ruche_id === requested.ruche_id
@@ -126,6 +128,14 @@ export function createApp({ db }) {
     const inspections = db.collection("inspections");
     const hives = db.collection("hives");
     const rejets = db.collection("rejets");
+    const measures = db.collection("measures");
+    const sitesRef = db.collection("sites_ref");
+
+    // Donnée bien formée mais impossible dans son contexte : 422, règle nommée, journalisée.
+    async function refuserIncoherence(req, res, incoherence) {
+        await journaliserRejet(rejets, req, 422, `${incoherence.regle} : ${incoherence.message}`);
+        res.status(422).json({ error: incoherence.message, code: "INCOHERENT", regle: incoherence.regle });
+    }
 
     app.disable("x-powered-by");
     app.use(express.json({ limit: "100kb", strict: true }));
@@ -167,6 +177,36 @@ export function createApp({ db }) {
             if (!hive) {
                 await journaliserRejet(rejets, req, 404, "Ruche introuvable.");
                 res.status(404).json({ error: "Ruche introuvable." });
+                return;
+            }
+
+            // Cohérence : date possible, état compatible avec le varroa
+            const incoherence = controlerInspection(requested);
+            if (incoherence) {
+                await refuserIncoherence(req, res, incoherence);
+                return;
+            }
+
+            // Doublon de contenu : même ruche, même date, même état, mêmes observations,
+            // mais un autre client_uuid (application réinstallée, saisie recopiée...).
+            // Le même client_uuid, lui, est un rejeu idempotent traité plus bas.
+            const doublon = await inspections.findOne(
+                {
+                    ruche_id: requested.ruche_id,
+                    date: requested.date,
+                    etat: requested.etat,
+                    observations: requested.observations,
+                    client_uuid: { $ne: requested.client_uuid }
+                },
+                { projection: { _id: 1 } }
+            );
+            if (doublon) {
+                await journaliserRejet(rejets, req, 409, "Doublon : inspection identique déjà enregistrée.");
+                res.status(409).json({
+                    error: "Une inspection identique (même ruche, date, état et observations) existe déjà.",
+                    code: "DOUBLON",
+                    existante: doublon._id.toString()
+                });
                 return;
             }
 
@@ -236,6 +276,13 @@ export function createApp({ db }) {
         if (validation.error) {
             await journaliserRejet(rejets, req, 400, validation.error);
             res.status(400).json({ error: validation.error });
+            return;
+        }
+
+        // Cohérence : l'état envoyé doit être compatible avec les observations envoyées
+        const incoherence = controlerEtat(validation.value);
+        if (incoherence) {
+            await refuserIncoherence(req, res, incoherence);
             return;
         }
 
@@ -333,6 +380,85 @@ export function createApp({ db }) {
                 res.status(400).json({ error: "Document refusé par le schéma MongoDB." });
                 return;
             }
+            next(error);
+        }
+    });
+
+    // Contrôle de cohérence - réception d'une mesure capteur.
+    // 400 : mal formée · 404 : ruche inconnue · 422 : impossible dans son contexte
+    // 409 : doublon (même ruche, même date, autres valeurs) · 200 : rejeu identique
+    app.post("/mesures", async (req, res, next) => {
+        const validation = validateMesure(req.body);
+        if (validation.error) {
+            await journaliserRejet(rejets, req, 400, validation.error);
+            res.status(400).json({ error: validation.error });
+            return;
+        }
+        const mesure = validation.value;
+
+        try {
+            const ruche = await hives.findOne(
+                { code: mesure.ruche_id },
+                { projection: { _id: 0, code: 1, site: 1 } }
+            );
+            if (!ruche) {
+                await journaliserRejet(rejets, req, 404, "Ruche introuvable.");
+                res.status(404).json({ error: "Ruche introuvable." });
+                return;
+            }
+
+            // Contexte : référentiel climatique du site, mesures de la ruche à moins d'une heure
+            const fenetre = SEUILS.fenetre_saut_min * 60 * 1000;
+            const [site, voisines] = await Promise.all([
+                sitesRef.findOne({ _id: ruche.site }),
+                measures.find({
+                    ruche_id: mesure.ruche_id,
+                    date: {
+                        $gte: new Date(mesure.date.getTime() - fenetre),
+                        $lte: new Date(mesure.date.getTime() + fenetre),
+                        $ne: mesure.date
+                    }
+                }).project({ _id: 0, date: 1, temperature: 1, poids_kg: 1 }).limit(10).toArray()
+            ]);
+
+            const incoherence = controlerMesure(mesure, { ruche, site, voisines });
+            if (incoherence) {
+                await refuserIncoherence(req, res, incoherence);
+                return;
+            }
+
+            try {
+                const { insertedId } = await measures.insertOne({ ...mesure });
+                res.status(201).json({ replayed: false, mesure: { _id: insertedId.toString(), ...mesure } });
+                return;
+            } catch (error) {
+                if (error.code === 121) {
+                    await journaliserRejet(rejets, req, 400, "Document refusé par le schéma MongoDB.");
+                    res.status(400).json({ error: "Document refusé par le schéma MongoDB." });
+                    return;
+                }
+                if (error.code !== 11000) {
+                    throw error;
+                }
+            }
+
+            // Index unique { ruche_id, date } : une mesure existe déjà à cet instant
+            const existante = await measures.findOne({ ruche_id: mesure.ruche_id, date: mesure.date });
+            const identique = existante
+                && existante.temperature === mesure.temperature
+                && existante.humidite === mesure.humidite
+                && existante.poids_kg === mesure.poids_kg;
+            if (identique) {
+                // Le capteur a renvoyé la même mesure (coupure réseau) : rien n'est dupliqué
+                res.status(200).json({ replayed: true, mesure: { ...existante, _id: existante._id.toString() } });
+                return;
+            }
+            await journaliserRejet(rejets, req, 409, "Doublon : autre mesure pour la même ruche à la même date.");
+            res.status(409).json({
+                error: "Une mesure différente existe déjà pour cette ruche à cette date.",
+                code: "DOUBLON"
+            });
+        } catch (error) {
             next(error);
         }
     });
