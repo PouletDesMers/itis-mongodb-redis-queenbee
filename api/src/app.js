@@ -3,10 +3,9 @@ import express from "express";
 import { ObjectId } from "mongodb";
 import swaggerUi from "swagger-ui-express";
 import { parse as parseYaml } from "yaml";
-// J2-06 (Membre 3) : ajout de validateInspectionUpdate et isValidUuid
 import { validateInspection, validateInspectionUpdate, isValidUuid, validateMesure } from "./validation.js";
-// Contrôles de cohérence métier (422) : la donnée est bien formée, mais est-elle possible ?
 import { controlerInspection, controlerEtat, controlerMesure, SEUILS } from "./coherence.js";
+import { getOrSetSynthese, invalidateSiteSynthese, calculerRapportSite } from "./cache.js";
 
 function sameInspection(existing, requested) {
     return existing.ruche_id === requested.ruche_id
@@ -16,11 +15,7 @@ function sameInspection(existing, requested) {
         && JSON.stringify(existing.observations) === JSON.stringify(requested.observations);
 }
 
-// J2-09 - Journal des documents refusés.
-// Minimisation : on ne garde ni le corps brut (une note peut contenir des
-// informations personnelles), ni l'adresse IP ; seulement le motif, la route,
-// les identifiants techniques s'ils sont bien formés et la liste des champs reçus.
-// La collection a un index TTL (90 jours) créé au démarrage du serveur.
+// Minimisation : ni corps brut ni IP stockés
 async function journaliserRejet(rejets, req, codeHttp, motif) {
     const body = req.body !== null && typeof req.body === "object" && !Array.isArray(req.body)
         ? req.body
@@ -32,7 +27,6 @@ async function journaliserRejet(rejets, req, codeHttp, motif) {
         motif,
         champs_recus: Object.keys(body).slice(0, 20)
     };
-    // PUT /inspections/:client_uuid : l'identifiant est dans l'URL, pas dans le corps
     const clientUuid = req.params?.client_uuid ?? body.client_uuid;
     if (typeof clientUuid === "string" && clientUuid.length <= 36) {
         entree.client_uuid = clientUuid;
@@ -43,12 +37,10 @@ async function journaliserRejet(rejets, req, codeHttp, motif) {
     try {
         await rejets.insertOne(entree);
     } catch (error) {
-        // Le journal ne doit jamais faire échouer la réponse au client.
         console.error("Journal des rejets indisponible :", error.message);
     }
 }
 
-// Documentation OpenAPI (Swagger), lue une fois au chargement du module.
 const openapi = parseYaml(readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"));
 
 function parsePositiveInteger(value, fallback, maximum) {
@@ -70,18 +62,13 @@ function serializeInspection(inspection) {
     };
 }
 
-// J2-06 (Membre 3 - Perfs & Sync) : AJOUT - regle de resolution des conflits
-// Regle choisie : FUSION DES OBSERVATIONS
 
 const GRAVITE = { bon: 0, surveillance: 1, critique: 2 };
 
-// Renvoie l'etat le plus grave des deux
 function plusGrave(etatA, etatB) {
     return GRAVITE[etatB] > GRAVITE[etatA] ? etatB : etatA;
 }
 
-// Union des observations 
-// celles du client qui n'existent pas deja 
 function fusionnerObservations(serveur, client) {
     const resultat = [...serveur];
     const dejaVues = new Set(serveur.map((obs) => JSON.stringify(obs)));
@@ -97,15 +84,11 @@ function fusionnerObservations(serveur, client) {
 }
 
 
-// J2-07 (Membre 3 - Perfs & Sync) : AJOUT - curseur de pagination
-// Curseur = (date, _id) du dernier element de la page, encode en base64url :
-// le client le renvoie tel quel, sans le construire.
 function encoderCurseur(inspection) {
     const marque = { d: inspection.date.toISOString(), id: inspection._id.toString() };
     return Buffer.from(JSON.stringify(marque)).toString("base64url");
 }
 
-// Renvoie { date, id } ou null si le curseur est invalide (jamais d'exception)
 function decoderCurseur(texte) {
     if (typeof texte !== "string" || texte.length > 200) {
         return null;
@@ -123,7 +106,7 @@ function decoderCurseur(texte) {
     }
 }
 
-export function createApp({ db }) {
+export function createApp({ db, redis = null }) {
     const app = express();
     const inspections = db.collection("inspections");
     const hives = db.collection("hives");
@@ -131,7 +114,6 @@ export function createApp({ db }) {
     const measures = db.collection("measures");
     const sitesRef = db.collection("sites_ref");
 
-    // Donnée bien formée mais impossible dans son contexte : 422, règle nommée, journalisée.
     async function refuserIncoherence(req, res, incoherence) {
         await journaliserRejet(rejets, req, 422, `${incoherence.regle} : ${incoherence.message}`);
         res.status(422).json({ error: incoherence.message, code: "INCOHERENT", regle: incoherence.regle });
@@ -140,11 +122,7 @@ export function createApp({ db }) {
     app.disable("x-powered-by");
     app.use(express.json({ limit: "100kb", strict: true }));
 
-    // Swagger UI : http://127.0.0.1:3000/docs (contrat brut : /openapi.json)
     app.get("/openapi.json", (req, res) => res.json(openapi));
-    // La page Swagger charge le contrat depuis /openapi.json au lieu de l'embarquer :
-    // swagger-ui-express insère le document avec String.replace, qui interprète
-    // les séquences $` $' $& du texte et rendait la page blanche.
     app.use("/docs", swaggerUi.serve, swaggerUi.setup(null, {
         customSiteTitle: "API QueenBee",
         swaggerOptions: { url: "/openapi.json", tryItOutEnabled: true }
@@ -172,7 +150,7 @@ export function createApp({ db }) {
         try {
             const hive = await hives.findOne(
                 { code: requested.ruche_id },
-                { projection: { _id: 1 } }
+                { projection: { _id: 1, site: 1 } }
             );
             if (!hive) {
                 await journaliserRejet(rejets, req, 404, "Ruche introuvable.");
@@ -180,16 +158,12 @@ export function createApp({ db }) {
                 return;
             }
 
-            // Cohérence : date possible, état compatible avec le varroa
             const incoherence = controlerInspection(requested);
             if (incoherence) {
                 await refuserIncoherence(req, res, incoherence);
                 return;
             }
 
-            // Doublon de contenu : même ruche, même date, même état, mêmes observations,
-            // mais un autre client_uuid (application réinstallée, saisie recopiée...).
-            // Le même client_uuid, lui, est un rejeu idempotent traité plus bas.
             const doublon = await inspections.findOne(
                 {
                     ruche_id: requested.ruche_id,
@@ -210,7 +184,6 @@ export function createApp({ db }) {
                 return;
             }
 
-            // J2-09 - Champs de traçabilité, posés une seule fois à la création.
             const maintenant = new Date();
             const document = { ...requested, version: 1, cree_le: maintenant, modifie_le: maintenant };
             let inserted = false;
@@ -224,7 +197,6 @@ export function createApp({ db }) {
                 inserted = result.upsertedCount === 1;
             } catch (error) {
                 if (error.code === 121) {
-                    // Refus par le schéma JSON de la collection (J2-03).
                     await journaliserRejet(rejets, req, 400, "Document refusé par le schéma MongoDB.");
                     res.status(400).json({ error: "Document refusé par le schéma MongoDB." });
                     return;
@@ -251,6 +223,10 @@ export function createApp({ db }) {
                 return;
             }
 
+            if (inserted && hive.site) {
+                await invalidateSiteSynthese(redis, hive.site);
+            }
+
             res.status(inserted ? 201 : 200).json({
                 replayed: !inserted,
                 inspection: serializeInspection(existing)
@@ -260,18 +236,13 @@ export function createApp({ db }) {
         }
     });
 
-    // J2-06 (Membre 3 - Perfs & Sync) : AJOUT - modification hors connexion
-    // PUT /inspections/:client_uuid   corps : { version, etat, observations }
-    // Verrouillage optimiste + resolution des conflits par FUSION.
     app.put("/inspections/:client_uuid", async (req, res, next) => {
-        // 1. L'UUID de l'URL doit etre valide
         if (!isValidUuid(req.params.client_uuid)) {
             await journaliserRejet(rejets, req, 400, "client_uuid doit être un UUID valide.");
             res.status(400).json({ error: "client_uuid doit être un UUID valide." });
             return;
         }
 
-        // 2. Le corps doit etre valide (etape 2a)
         const validation = validateInspectionUpdate(req.body);
         if (validation.error) {
             await journaliserRejet(rejets, req, 400, validation.error);
@@ -279,7 +250,6 @@ export function createApp({ db }) {
             return;
         }
 
-        // Cohérence : l'état envoyé doit être compatible avec les observations envoyées
         const incoherence = controlerEtat(validation.value);
         if (incoherence) {
             await refuserIncoherence(req, res, incoherence);
@@ -290,7 +260,6 @@ export function createApp({ db }) {
         const { version, etat, observations } = validation.value;
 
         try {
-            // 3. Tentative directe : la base est-elle toujours dans la version du client ?
             const updated = await inspections.findOneAndUpdate(
                 { client_uuid: clientUuid, version },
                 {
@@ -300,24 +269,25 @@ export function createApp({ db }) {
                 { returnDocument: "after" }
             );
 
-            // 4. Succes direct : pas de conflit
             if (updated) {
+                const hive = await hives.findOne(
+                    { code: updated.ruche_id },
+                    { projection: { _id: 0, site: 1 } }
+                );
+                await invalidateSiteSynthese(redis, hive?.site);
                 res.status(200).json({ fusion: false, inspection: serializeInspection(updated) });
                 return;
             }
 
-            // 5. CONFLIT detecte -> resolution par FUSION 
             for (let essai = 1; essai <= 3; essai++) {
                 const current = await inspections.findOne({ client_uuid: clientUuid });
 
-                // 5a. L'inspection n'existe pas
                 if (!current) {
                     await journaliserRejet(rejets, req, 404, "Inspection introuvable.");
                     res.status(404).json({ error: "Inspection introuvable." });
                     return;
                 }
 
-                // 5b. Version annoncee impossible 
                 if (version > current.version) {
                     await journaliserRejet(rejets, req, 409, "Version inconnue du serveur.");
                     res.status(409).json({
@@ -329,18 +299,15 @@ export function createApp({ db }) {
                     return;
                 }
 
-                // 5c. Calcul de la fusion
                 const etatFusionne = plusGrave(current.etat, etat);
                 const observationsFusionnees = fusionnerObservations(current.observations ?? [], observations);
 
-                // 5d. Rejeu : la fusion n'apporte rien de nouveau -> pas d'ecriture
                 if (etatFusionne === current.etat
                     && JSON.stringify(observationsFusionnees) === JSON.stringify(current.observations)) {
                     res.status(200).json({ fusion: false, replayed: true, inspection: serializeInspection(current) });
                     return;
                 }
 
-                // 5e. Ecriture de la fusion, protegee elle aussi par la version lue
                 const merged = await inspections.findOneAndUpdate(
                     { client_uuid: clientUuid, version: current.version },
                     {
@@ -361,20 +328,22 @@ export function createApp({ db }) {
                 );
 
                 if (merged) {
+                    const hive = await hives.findOne(
+                        { code: merged.ruche_id },
+                        { projection: { _id: 0, site: 1 } }
+                    );
+                    await invalidateSiteSynthese(redis, hive?.site);
                     res.status(200).json({ fusion: true, inspection: serializeInspection(merged) });
                     return;
                 }
-                // sinon : quelqu'un a ecrit pendant la fusion -> on recommence
             }
 
-            // 6. Trop d'ecritures concurrentes : le client devra reessayer
             await journaliserRejet(rejets, req, 409, "Trop d'écritures concurrentes.");
             res.status(409).json({
                 error: "Trop d'écritures concurrentes, réessayer plus tard.",
                 code: "VERSION_CONFLICT"
             });
         } catch (error) {
-            // Dernier rempart : le $jsonSchema de MongoDB refuse la modification
             if (error.code === 121) {
                 await journaliserRejet(rejets, req, 400, "Document refusé par le schéma MongoDB.");
                 res.status(400).json({ error: "Document refusé par le schéma MongoDB." });
@@ -384,9 +353,6 @@ export function createApp({ db }) {
         }
     });
 
-    // Contrôle de cohérence - réception d'une mesure capteur.
-    // 400 : mal formée · 404 : ruche inconnue · 422 : impossible dans son contexte
-    // 409 : doublon (même ruche, même date, autres valeurs) · 200 : rejeu identique
     app.post("/mesures", async (req, res, next) => {
         const validation = validateMesure(req.body);
         if (validation.error) {
@@ -407,7 +373,6 @@ export function createApp({ db }) {
                 return;
             }
 
-            // Contexte : référentiel climatique du site, mesures de la ruche à moins d'une heure
             const fenetre = SEUILS.fenetre_saut_min * 60 * 1000;
             const [site, voisines] = await Promise.all([
                 sitesRef.findOne({ _id: ruche.site }),
@@ -442,14 +407,12 @@ export function createApp({ db }) {
                 }
             }
 
-            // Index unique { ruche_id, date } : une mesure existe déjà à cet instant
             const existante = await measures.findOne({ ruche_id: mesure.ruche_id, date: mesure.date });
             const identique = existante
                 && existante.temperature === mesure.temperature
                 && existante.humidite === mesure.humidite
                 && existante.poids_kg === mesure.poids_kg;
             if (identique) {
-                // Le capteur a renvoyé la même mesure (coupure réseau) : rien n'est dupliqué
                 res.status(200).json({ replayed: true, mesure: { ...existante, _id: existante._id.toString() } });
                 return;
             }
@@ -485,10 +448,6 @@ export function createApp({ db }) {
         }
     });
 
-    // J2-07 (Membre 3 - Perfs & Sync) : MODIFIE - pagination par curseur
-    //   ?cursor=...  -> page suivante apres le marque-page (date, _id)
-    //   ?page=N      -> ancien mode skip, garde pour compatibilite (J2-05)
-    // Index utilise : { ruche_id: 1, date: -1, _id: -1 } (cree dans server.js)
     app.get("/ruches/:id/inspections", async (req, res, next) => {
         const page = parsePositiveInteger(req.query.page, 1, 1000000);
         const limit = parsePositiveInteger(req.query.limit, 20, 100);
@@ -499,7 +458,6 @@ export function createApp({ db }) {
             return;
         }
 
-        // J2-07 : un seul mode a la fois, et un curseur valide
         const modeCurseur = req.query.cursor !== undefined;
         if (modeCurseur && req.query.page !== undefined) {
             res.status(400).json({ error: "Utiliser cursor ou page, pas les deux." });
@@ -523,7 +481,6 @@ export function createApp({ db }) {
 
             const filter = { ruche_id: req.params.id };
 
-            // J2-07 : mode curseur -> elements strictement apres le marque-page
             if (curseur) {
                 filter.$or = [
                     { date: { $lt: curseur.date } },
@@ -531,7 +488,7 @@ export function createApp({ db }) {
                 ];
             }
 
-            // J2-07 : on lit limit + 1 elements pour savoir s'il existe une suite
+            // limit + 1 pour détecter une page suivante sans countDocuments
             const lus = await inspections.find(filter)
                 .sort({ date: -1, _id: -1 })
                 .skip(curseur ? 0 : (page - 1) * limit)
@@ -540,7 +497,6 @@ export function createApp({ db }) {
             const items = lus.slice(0, limit);
             const nextCursor = lus.length > limit ? encoderCurseur(items[items.length - 1]) : null;
 
-            // J2-07 : mode curseur -> pas de countDocuments (couteux), pas de skip
             if (curseur) {
                 res.status(200).json({
                     items: items.map(serializeInspection),
@@ -549,7 +505,6 @@ export function createApp({ db }) {
                 return;
             }
 
-            // Mode page (J2-05) : reponse inchangee + nextCursor pour passer au curseur
             const total = await inspections.countDocuments({ ruche_id: req.params.id });
             const totalPages = Math.ceil(total / limit);
 
@@ -564,6 +519,32 @@ export function createApp({ db }) {
                     nextCursor
                 }
             });
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    app.get("/sites/:site/synthese", async (req, res, next) => {
+        const site = req.params.site;
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(site)) {
+            res.status(400).json({ error: "Nom de site invalide." });
+            return;
+        }
+
+        try {
+            const { value, cache } = await getOrSetSynthese({
+                redis,
+                site,
+                compute: () => calculerRapportSite(db, site)
+            });
+
+            if (!value) {
+                res.status(404).json({ error: "Site introuvable." });
+                return;
+            }
+
+            res.set("X-Cache", cache);
+            res.status(200).json({ cache, synthese: value });
         } catch (error) {
             next(error);
         }

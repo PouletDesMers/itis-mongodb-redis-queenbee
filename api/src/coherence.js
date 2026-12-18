@@ -1,14 +1,3 @@
-// Contrôles de COHÉRENCE métier.
-//
-// validation.js vérifie qu'une donnée est bien formée (types, champs, bornes
-// absolues) : sinon 400. Ici on vérifie qu'elle est POSSIBLE dans son contexte :
-// à cet endroit, à cette période, pour cette ruche, par rapport à la mesure
-// précédente. Sinon 422 (requête comprise, mais contenu incohérent), avec le
-// nom de la règle enfreinte pour que l'application terrain l'affiche.
-//
-// Fonctions pures (pas d'accès à la base) : l'appelant leur donne la ruche,
-// le référentiel du site et les mesures voisines. Elles sont testables seules.
-
 export const SEUILS = {
     tolerance_futur_min: 5,          // décalage d'horloge toléré entre téléphone/capteur et serveur
     anciennete_max_inspection_j: 365, // une saisie hors connexion n'attend pas plus d'un an
@@ -46,10 +35,6 @@ function arrondi(x) {
     return Math.round(x * 10) / 10;
 }
 
-/**
- * Inspection bien formée (sortie de validateInspection) : est-elle possible ?
- * @returns {{regle: string, message: string} | null}
- */
 // Une ruche « actif: false » n'est PAS refusée : dans le jeu de données, c'est une
 // ruche en maintenance (RU-0202, tag « maintenance »), qu'on inspecte justement
 // et dont les capteurs continuent d'émettre.
@@ -61,10 +46,6 @@ export function controlerInspection(inspection, maintenant = new Date()) {
     return controlerEtat(inspection);
 }
 
-/**
- * L'état déclaré doit être compatible avec les observations :
- * un varroa à 8/10 dans une ruche déclarée « bon » est contradictoire.
- */
 export function controlerEtat({ etat, observations }) {
     const varroaMax = Math.max(-1, ...observations
         .filter((obs) => obs.type === "varroa")
@@ -76,13 +57,6 @@ export function controlerEtat({ etat, observations }) {
     return null;
 }
 
-/**
- * Mesure capteur bien formée (sortie de validateMesure) : est-elle possible ?
- * @param mesure     { ruche_id, date, temperature, humidite, poids_kg }
- * @param ruche      document hives
- * @param site       document sites_ref du site de la ruche (ou null)
- * @param voisines   mesures de la même ruche à moins d'une heure (avant et après)
- */
 export function controlerMesure(mesure, { ruche, site, voisines = [], maintenant = new Date() }) {
     if (!site) {
         return incoherent("SITE_SANS_REFERENTIEL",
@@ -94,7 +68,6 @@ export function controlerMesure(mesure, { ruche, site, voisines = [], maintenant
         return date;
     }
 
-    // Température : plausible pour CE site et CE mois de l'année
     const mois = mesure.date.getUTCMonth();
     const minimum = site.temperature_min_par_mois[mois];
     if (mesure.temperature < minimum) {
@@ -112,7 +85,6 @@ export function controlerMesure(mesure, { ruche, site, voisines = [], maintenant
             `Une ruche pèse entre ${SEUILS.poids_min_kg} et ${SEUILS.poids_max_kg} kg (reçu : ${mesure.poids_kg} kg).`);
     }
 
-    // Continuité : pas de saut physique impossible avec les mesures voisines
     for (const voisine of voisines) {
         const ecartMin = Math.abs(voisine.date.getTime() - mesure.date.getTime()) / MINUTE;
         if (ecartMin > SEUILS.fenetre_saut_min) {

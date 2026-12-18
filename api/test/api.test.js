@@ -256,7 +256,7 @@ describe("API QueenBee", () => {
         assert.equal(contrat.openapi, "3.0.3");
         assert.deepEqual(
             Object.keys(contrat.paths).sort(),
-            ["/health", "/inspections", "/inspections/{id}", "/mesures", "/ruches/{id}/inspections"]
+            ["/health", "/inspections", "/inspections/{id}", "/mesures", "/ruches/{id}/inspections", "/sites/{site}/synthese"]
         );
     });
 

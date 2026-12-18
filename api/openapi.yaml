@@ -38,6 +38,8 @@ tags:
     description: Réception des mesures capteurs, avec contrôle de cohérence (site, saison, continuité)
   - name: Ruches
     description: Inspections d'une ruche, pagination par curseur (J2-07)
+  - name: Sites
+    description: Synthèse du tableau de bord par site avec cache Redis (J3-02)
   - name: Supervision
     description: État de l'API et de MongoDB
 
@@ -476,6 +478,47 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Erreur" }
 
+  /sites/{site}/synthese:
+    get:
+      tags: [Sites]
+      summary: Rapport synthétique d'un site (tableau de bord avec cache Redis J3-02)
+      description: |
+        Agrège les mesures et inspections d'un site via le pipeline `rapportParSite` (J2-01c),
+        protégé par un cache-aside Redis (`synthese:<site>`) avec TTL variable (300 s ± 30 s)
+        et verrou propriétaire anti-avalanche (`verrou:synthese:<site>`).
+        Le cache est invalidé automatiquement lors d'un `POST /inspections` ou `PUT /inspections/{id}`.
+      parameters:
+        - name: site
+          in: path
+          required: true
+          description: Identifiant du site (lettres, chiffres, `-` et `_`)
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,100}$" }
+          example: Kolda-03
+      responses:
+        "200":
+          description: Synthèse du site retournée (en-tête `X-Cache` à `HIT`, `MISS` ou `BYPASS`)
+          headers:
+            X-Cache:
+              description: État du cache Redis (`HIT`, `MISS` ou `BYPASS`)
+              schema: { type: string, enum: [HIT, MISS, BYPASS] }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cache: { type: string, enum: [HIT, MISS, BYPASS] }
+                  synthese: { $ref: "#/components/schemas/SyntheseSite" }
+        "400":
+          description: Nom de site invalide
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+        "404":
+          description: Aucune ruche rattachée à ce site
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erreur" }
+
 components:
   schemas:
     Observation:
@@ -575,3 +618,19 @@ components:
         temperature: { type: number, description: "°C, intérieur de la ruche" }
         humidite: { type: number, minimum: 0, maximum: 100, description: "%" }
         poids_kg: { type: number, exclusiveMinimum: true, minimum: 0 }
+
+    SyntheseSite:
+      type: object
+      properties:
+        site: { type: string, example: Kolda-03 }
+        ruches_mesurees: { type: integer, example: 52 }
+        ruches_actives: { type: integer, example: 52 }
+        nb_mesures: { type: integer, example: 14405 }
+        temperature_moy: { type: number, nullable: true, example: 34.89 }
+        humidite_moy: { type: number, nullable: true, example: 62.3 }
+        poids_moy_kg: { type: number, nullable: true, example: 30.98 }
+        derniere_mesure: { type: string, format: date-time, nullable: true }
+        inspections:
+          type: object
+          additionalProperties: { type: integer }
+          example: { bon: 1, surveillance: 1 }
