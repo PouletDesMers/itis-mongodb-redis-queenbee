@@ -10,7 +10,8 @@
     "start": "node src/server.js",
     "test": "node --test",
     "demo:reset": "node demo/reset_demo.js",
-    "demo:injection": "node demo/injection_login.js"
+    "demo:injection": "node demo/injection_login.js",
+    "demo:users": "node demo/creer_utilisateurs.js"
   },
   "dependencies": {
     "express": "^5.1.0",

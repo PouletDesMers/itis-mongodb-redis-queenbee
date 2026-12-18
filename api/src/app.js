@@ -6,6 +6,10 @@ import { parse as parseYaml } from "yaml";
 import { validateInspection, validateInspectionUpdate, isValidUuid, validateMesure } from "./validation.js";
 import { controlerInspection, controlerEtat, controlerMesure, SEUILS } from "./coherence.js";
 import { getOrSetSynthese, invalidateSiteSynthese, calculerRapportSite } from "./cache.js";
+//routes d'authentification
+import { creerRoutesAuth } from "./auth.js";
+//limitation de debit
+import { limiterDebit } from "./rateLimit.js";
 
 function sameInspection(existing, requested) {
     return existing.ruche_id === requested.ruche_id
@@ -106,7 +110,8 @@ function decoderCurseur(texte) {
     }
 }
 
-export function createApp({ db, redis = null }) {
+// J3-06 (Membre 3) : MODIFIE - option limiteDebit (prefixe/max), utile aux tests
+export function createApp({ db, redis = null, limiteDebit = {} }) {
     const app = express();
     const inspections = db.collection("inspections");
     const hives = db.collection("hives");
@@ -120,6 +125,7 @@ export function createApp({ db, redis = null }) {
     }
 
     app.disable("x-powered-by");
+       app.use(limiterDebit({ redis, ...limiteDebit }));
     app.use(express.json({ limit: "100kb", strict: true }));
 
     app.get("/openapi.json", (req, res) => res.json(openapi));
@@ -136,6 +142,9 @@ export function createApp({ db, redis = null }) {
             next(error);
         }
     });
+
+        // J3-04/05 (Securite API) : AJOUT - /auth/login, /auth/me, /auth/logout
+    app.use("/auth", creerRoutesAuth({ db, redis }));
 
     app.post("/inspections", async (req, res, next) => {
         const validation = validateInspection(req.body);

@@ -62,7 +62,8 @@ describe("Cache Redis & synthèse par site (J3-02)", () => {
             }
         ]);
 
-        const app = createApp({ db, redis });
+        // J3-06 MODIFIE - compteur de debit propre au test
+        const app = createApp({ db, redis, limiteDebit: { prefixe: `debit_test_${process.pid}` } });
         server = app.listen(0, "127.0.0.1");
         await new Promise((resolve) => server.once("listening", resolve));
         const { port } = server.address();
