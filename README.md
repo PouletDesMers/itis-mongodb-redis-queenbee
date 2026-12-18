@@ -58,97 +58,12 @@ Swagger, puis **contrôle de cohérence de toute la base** (bilan dans
 
 ## Équipe et répartition
 
-| Rôle | Tâches J2 | Livrables |
+| Membre | Jour 2 · MongoDB | Jour 3 · Redis |
 |---|---|---|
-| Membre 1 · Architecte données | J2-01, J2-02 | `mongo/pipelines_j2.js`, explain commentés |
-| Membre 2 · Responsable API | J2-04, J2-05 | `api/` (routes, tests, Swagger), preuve d'injection |
-| Membre 3 · Responsable Perfs & Sync | J2-06, J2-07 | idempotence et conflits, `scripts/simulate_sync.js`, pagination par curseur |
-| Membre 4 · Responsable Gouvernance | J2-03, J2-08, J2-09 | `mongo/schemas/`, `scripts/backup.sh`, `docs/dictionnaire.md` |
-
-## Jour 3 : ce que chacun doit savoir
-
-| Rôle | Tâches J3 | Livrables |
-|---|---|---|
-| Membre 1 · Cache & Perfs | client Redis, J3-02, J3-03 | `api/src/redis.js`, `api/src/cache.js`, `docs/rapport_mesure.pdf` |
-| Membre 2 · Sécurité applicative | J3-04, J3-05, J3-06 | `api/src/auth.js`, `api/src/rateLimit.js`, `docs/preuve_j3-04_05_06.md` |
-| Membre 3 · Infra Redis & Alertes | J3-01, J3-07, J3-08 | `redis/`, `docker-compose.override.yml`, `.env.example`, [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
-| Membre 4 · Gouvernance & oral | J3-09, J3-10 | gouvernance, support de l'oral |
-
-### Pour tout le monde (et pour le correcteur)
-
-1. Récupérer le dépôt (`git pull`), puis lancer **une seule commande** :
-   `docker compose up -d --build`.
-2. **Ne pas créer de `.env`** : les mots de passe sont générés automatiquement au
-   premier démarrage (service `secrets-init`, volume Docker `secrets`). Si vous
-   aviez un ancien `.env`, il peut rester : il est ignoré par Git et ne sert
-   qu'à imposer des valeurs lors de la toute première génération.
-3. Vérifier : `docker compose ps -a`. Attendu : `secrets-init`, `mongo-init`,
-   `redis-init` en `Exited (0)`, `redis` et `api` en `healthy`.
-4. Redis n'est **plus joignable depuis la machine** (port 6379 fermé, mot de
-   passe obligatoire). Pour l'ouvrir :
-   `docker exec -it queenbee-redis sh /redis/cli.sh admin`
-   (comptes : `admin`, `api`, `alertes`).
-5. Lancer les tests de l'API (ils se connectent à `127.0.0.1:6379` sans mot de
-   passe) : passer d'abord en mode développement, puis revenir au mode sécurisé.
-
-   ```bash
-   docker compose -f docker-compose.yml up -d    # Redis sans durcissement, port ouvert
-   cd api && npm test && cd ..
-   docker compose up -d                          # retour au mode sécurisé
-   ```
-
-6. Ne jamais commiter `.env` ni de mot de passe. Les scripts `.sh` doivent rester
-   en fins de ligne LF (imposé par `.gitattributes`).
-
-### Contraintes Redis à respecter dans le code
-
-L'API se connecte avec l'utilisateur limité **`queenbee-api`** (variable
-`REDIS_URL`, construite au démarrage par `redis/demarrer_api.sh`). Il n'a accès
-qu'à ce qui est listé dans [`redis/entrypoint.sh`](redis/entrypoint.sh) :
-
-- **Clés** : `ruche:*`, `risque`, `file:*`, `synthese:*`, `verrou:*`,
-  `session:*`, `echecs:*`, `debit:*`. Canal : `alertes:*`.
-- **Commandes** : `GET SET DEL EXISTS EXPIRE TTL INCR MGET EVAL EVALSHA HSET HGET
-  HGETALL ZADD ZINCRBY ZREVRANGE ZSCORE LPUSH RPUSH LPOP BRPOP LMOVE LRANGE LLEN
-  PUBLISH PING`.
-- Une clé avec un autre préfixe ou une autre commande renvoie
-  `NOPERM` : il faut alors l'ajouter à la ligne `user queenbee-api` de
-  `redis/entrypoint.sh` (prévenir le Membre 3), puis `docker compose up -d --force-recreate redis`.
-
-### Ce qui reste à faire, par membre
-
-- **Membre 1** :
-  - `docs/rapport_mesure.pdf` (J3-03) n'est pas encore dans le dépôt.
-  - Bogue à corriger : `scripts/import_redis.sh` écrit une fausse
-    `synthese:<site>` (5 minutes). Juste après un `docker compose up`,
-    `GET /sites/Kolda-03/synthese` répond donc `X-Cache: HIT` avec des chiffres
-    qui ne viennent pas de MongoDB.
-  - Information : `scripts/benchmark_cache.js` a été adapté (lecture du mot de
-    passe dans `/secrets`) pour fonctionner avec Redis sécurisé.
-- **Membre 2** :
-  - Le secret JWT est déjà fourni à l'API : `process.env.JWT_SECRET`
-    (généré automatiquement, rien à configurer).
-  - Préfixes prévus pour vous : `session:*`, `echecs:*`, `debit:*`. Si
-    `rateLimit.js` utilise une commande hors liste (par exemple `INCRBY`,
-    `PEXPIRE`, `MULTI`), la demander au Membre 3.
-- **Membre 3** : J3-01, J3-07 et J3-08 sont faits, preuve dans
-  [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md).
-- **Membre 4** : pour la gouvernance (J3-09), les éléments Redis réutilisables
-  sont dans cette preuve : secrets hors dépôt, moindre privilège (ACL), alertes
-  sans donnée personnelle, Redis jamais source de vérité.
-
-### Démonstrations J3 en une ligne
-
-| Démonstration | Commande |
-|---|---|
-| Structures Redis (J3-01) | `docker exec queenbee-redis sh /redis/j3-01_structures.sh` |
-| Refus sans mot de passe (J3-07) | `docker exec queenbee-redis redis-cli PING` → `NOAUTH` |
-| Refus d'un compte limité (J3-07) | `docker exec queenbee-redis sh /redis/cli.sh api CONFIG GET dir` → `NOPERM` |
-| Alertes, terminal 1 (J3-08) | `docker exec -it queenbee-redis sh /redis/cli.sh alertes PSUBSCRIBE "alertes:*"` |
-| Alertes, terminal 2 (J3-08) | Swagger : `POST /inspections` avec `etat: critique` |
-
-Sous Git Bash (Windows), préfixer les commandes `docker exec` qui contiennent
-`/redis/...` par `MSYS_NO_PATHCONV=1`.
+| **Clément** | Architecte données : pipelines d'agrégation (J2-01, J2-02) | Cache & performances : client Redis, cache de la synthèse, mesures (J3-02, J3-03) |
+| **Aimé Césaire** | Responsable API : routes, tests, Swagger, injection (J2-04, J2-05) | Sécurité applicative : authentification, limitation de débit (J3-04, J3-05, J3-06) |
+| **Riantsoa** | Perfs & synchronisation : hors connexion, pagination par curseur (J2-06, J2-07) | Infrastructure Redis & alertes : structures, sécurisation, publication/abonnement (J3-01, J3-07, J3-08) |
+| **Brice** | Gouvernance : schémas de validation, sauvegarde, traçabilité (J2-03, J2-08, J2-09) | Gouvernance & oral (J3-09, J3-10) |
 
 ## Résultats principaux (jours 1 et 2)
 
