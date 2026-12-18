@@ -8,24 +8,17 @@ Ce dépôt fournit un environnement prêt à l'emploi pour manipuler MongoDB et 
 
 ## Démarrage en une commande
 
-**Une seule fois, avant le premier démarrage** : créer le fichier des secrets
-(ignoré par Git, jamais commité), puis remplir chaque valeur.
-
-```bash
-cp .env.example .env
-# une valeur différente par ligne :
-node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
-```
-
-Ensuite :
-
 ```bash
 docker compose up -d --build
 ```
 
-Sans `.env`, Docker Compose refuse de démarrer (« REDIS_PASSWORD manquant ») :
-Redis est protégé par mot de passe et n'est plus exposé sur la machine
-(`docker-compose.override.yml`, J3-07).
+C'est tout : **aucun fichier `.env` à créer.** Au premier démarrage, le service
+`secrets-init` génère des mots de passe aléatoires (Redis et JWT) dans un volume
+Docker, `secrets`, qui n'est jamais dans le dépôt. Redis démarre protégé par mot
+de passe, avec des utilisateurs ACL limités, et n'est pas exposé sur la machine
+(`docker-compose.override.yml`, J3-07). Les secrets sont conservés aux démarrages
+suivants. Le fichier `.env` est facultatif : voir `.env.example` pour imposer ses
+propres valeurs.
 
 Puis ouvrir **http://127.0.0.1:3000/docs** (Swagger) et tester l'API.
 Aucune autre étape : au démarrage, le service `mongo-init` prépare la base
@@ -71,6 +64,91 @@ Swagger, puis **contrôle de cohérence de toute la base** (bilan dans
 | Membre 2 · Responsable API | J2-04, J2-05 | `api/` (routes, tests, Swagger), preuve d'injection |
 | Membre 3 · Responsable Perfs & Sync | J2-06, J2-07 | idempotence et conflits, `scripts/simulate_sync.js`, pagination par curseur |
 | Membre 4 · Responsable Gouvernance | J2-03, J2-08, J2-09 | `mongo/schemas/`, `scripts/backup.sh`, `docs/dictionnaire.md` |
+
+## Jour 3 : ce que chacun doit savoir
+
+| Rôle | Tâches J3 | Livrables |
+|---|---|---|
+| Membre 1 · Cache & Perfs | client Redis, J3-02, J3-03 | `api/src/redis.js`, `api/src/cache.js`, `docs/rapport_mesure.pdf` |
+| Membre 2 · Sécurité applicative | J3-04, J3-05, J3-06 | `api/src/auth.js`, `api/src/rateLimit.js`, `docs/preuve_j3-04_05_06.md` |
+| Membre 3 · Infra Redis & Alertes | J3-01, J3-07, J3-08 | `redis/`, `docker-compose.override.yml`, `.env.example`, [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| Membre 4 · Gouvernance & oral | J3-09, J3-10 | gouvernance, support de l'oral |
+
+### Pour tout le monde (et pour le correcteur)
+
+1. Récupérer le dépôt (`git pull`), puis lancer **une seule commande** :
+   `docker compose up -d --build`.
+2. **Ne pas créer de `.env`** : les mots de passe sont générés automatiquement au
+   premier démarrage (service `secrets-init`, volume Docker `secrets`). Si vous
+   aviez un ancien `.env`, il peut rester : il est ignoré par Git et ne sert
+   qu'à imposer des valeurs lors de la toute première génération.
+3. Vérifier : `docker compose ps -a`. Attendu : `secrets-init`, `mongo-init`,
+   `redis-init` en `Exited (0)`, `redis` et `api` en `healthy`.
+4. Redis n'est **plus joignable depuis la machine** (port 6379 fermé, mot de
+   passe obligatoire). Pour l'ouvrir :
+   `docker exec -it queenbee-redis sh /redis/cli.sh admin`
+   (comptes : `admin`, `api`, `alertes`).
+5. Lancer les tests de l'API (ils se connectent à `127.0.0.1:6379` sans mot de
+   passe) : passer d'abord en mode développement, puis revenir au mode sécurisé.
+
+   ```bash
+   docker compose -f docker-compose.yml up -d    # Redis sans durcissement, port ouvert
+   cd api && npm test && cd ..
+   docker compose up -d                          # retour au mode sécurisé
+   ```
+
+6. Ne jamais commiter `.env` ni de mot de passe. Les scripts `.sh` doivent rester
+   en fins de ligne LF (imposé par `.gitattributes`).
+
+### Contraintes Redis à respecter dans le code
+
+L'API se connecte avec l'utilisateur limité **`queenbee-api`** (variable
+`REDIS_URL`, construite au démarrage par `redis/demarrer_api.sh`). Il n'a accès
+qu'à ce qui est listé dans [`redis/entrypoint.sh`](redis/entrypoint.sh) :
+
+- **Clés** : `ruche:*`, `risque`, `file:*`, `synthese:*`, `verrou:*`,
+  `session:*`, `echecs:*`, `debit:*`. Canal : `alertes:*`.
+- **Commandes** : `GET SET DEL EXISTS EXPIRE TTL INCR MGET EVAL EVALSHA HSET HGET
+  HGETALL ZADD ZINCRBY ZREVRANGE ZSCORE LPUSH RPUSH LPOP BRPOP LMOVE LRANGE LLEN
+  PUBLISH PING`.
+- Une clé avec un autre préfixe ou une autre commande renvoie
+  `NOPERM` : il faut alors l'ajouter à la ligne `user queenbee-api` de
+  `redis/entrypoint.sh` (prévenir le Membre 3), puis `docker compose up -d --force-recreate redis`.
+
+### Ce qui reste à faire, par membre
+
+- **Membre 1** :
+  - `docs/rapport_mesure.pdf` (J3-03) n'est pas encore dans le dépôt.
+  - Bogue à corriger : `scripts/import_redis.sh` écrit une fausse
+    `synthese:<site>` (5 minutes). Juste après un `docker compose up`,
+    `GET /sites/Kolda-03/synthese` répond donc `X-Cache: HIT` avec des chiffres
+    qui ne viennent pas de MongoDB.
+  - Information : `scripts/benchmark_cache.js` a été adapté (lecture du mot de
+    passe dans `/secrets`) pour fonctionner avec Redis sécurisé.
+- **Membre 2** :
+  - Le secret JWT est déjà fourni à l'API : `process.env.JWT_SECRET`
+    (généré automatiquement, rien à configurer).
+  - Préfixes prévus pour vous : `session:*`, `echecs:*`, `debit:*`. Si
+    `rateLimit.js` utilise une commande hors liste (par exemple `INCRBY`,
+    `PEXPIRE`, `MULTI`), la demander au Membre 3.
+- **Membre 3** : J3-01, J3-07 et J3-08 sont faits, preuve dans
+  [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md).
+- **Membre 4** : pour la gouvernance (J3-09), les éléments Redis réutilisables
+  sont dans cette preuve : secrets hors dépôt, moindre privilège (ACL), alertes
+  sans donnée personnelle, Redis jamais source de vérité.
+
+### Démonstrations J3 en une ligne
+
+| Démonstration | Commande |
+|---|---|
+| Structures Redis (J3-01) | `docker exec queenbee-redis sh /redis/j3-01_structures.sh` |
+| Refus sans mot de passe (J3-07) | `docker exec queenbee-redis redis-cli PING` → `NOAUTH` |
+| Refus d'un compte limité (J3-07) | `docker exec queenbee-redis sh /redis/cli.sh api CONFIG GET dir` → `NOPERM` |
+| Alertes, terminal 1 (J3-08) | `docker exec -it queenbee-redis sh /redis/cli.sh alertes PSUBSCRIBE "alertes:*"` |
+| Alertes, terminal 2 (J3-08) | Swagger : `POST /inspections` avec `etat: critique` |
+
+Sous Git Bash (Windows), préfixer les commandes `docker exec` qui contiennent
+`/redis/...` par `MSYS_NO_PATHCONV=1`.
 
 ## Résultats principaux (jours 1 et 2)
 
@@ -263,12 +341,16 @@ exit
 ## 7. Accéder à Redis
 
 Redis est sécurisé (J3-07) : mot de passe, utilisateurs ACL, port non exposé.
-Ouvrir le terminal Redis en administrateur (le mot de passe est lu dans le
-conteneur, il n'est ni tapé ni affiché) :
+Ouvrir le terminal Redis en administrateur (le mot de passe généré est lu dans
+le conteneur, il n'est ni tapé ni affiché) :
 
 ```bash
-docker exec -it queenbee-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli'
+docker exec -it queenbee-redis sh /redis/cli.sh admin
 ```
+
+Avec un compte limité : `sh /redis/cli.sh api` (utilisateur de l'API) ou
+`sh /redis/cli.sh alertes` (abonnement aux alertes seulement). Une commande
+peut suivre : `docker exec queenbee-redis sh /redis/cli.sh api PING`.
 
 Sans authentification, Redis répond `NOAUTH Authentication required.`
 Pour développer sans durcissement (port 6379 ouvert, sans mot de passe, par

@@ -10,7 +10,7 @@
 # (il remplace les valeurs fictives du jeu d'exercice, ex. le site Tambacounda-01
 # qui n'existe pas dans MongoDB). Rien n'est perdu : MongoDB fait foi.
 set -eu
-export REDISCLI_AUTH="$REDIS_PASSWORD"   # administrateur, mot de passe lu dans le conteneur
+export REDISCLI_AUTH="$(cat /secrets/redis_password)"   # administrateur, secret généré dans le volume
 
 r() {   # affiche la commande puis la réponse de Redis
     echo "> $*"

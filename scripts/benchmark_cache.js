@@ -16,7 +16,7 @@ const MONGO_DB = process.env.MONGODB_DB ?? "queenbee";
 // le taux de réussite afficherait 0 succès / 0 échec sans erreur.
 function redisCli(...args) {
     return execFileSync("docker", ["exec", REDIS_CONTAINER, "sh", "-c",
-        'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"', "redis-cli", ...args], {
+        'REDISCLI_AUTH="$(cat /secrets/redis_password)" redis-cli "$@"', "redis-cli", ...args], {
         encoding: "utf8"
     }).trim();
 }
