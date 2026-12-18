@@ -68,14 +68,21 @@ export async function estBloque(redis, login, ip) {
         || Number(parIp) >= MAX_ECHECS_IP;
 }
 
-// INCR + EXPIRE NX dans une transaction MULTI (atomique)
+// J3-05 MODIFIE - MULTI remplace par un script Lua (option du sujet)
+// L'ACL J3-07 de l'API autorise EVAL mais pas MULTI/EXEC (moindre privilege)
+const SCRIPT_COMPTEUR = `
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return n`;
+
+// INCR + EXPIRE a la creation, en un seul bloc atomique ; renvoie le compteur
+export async function compterAvecExpiration(redis, cle, ttl) {
+    return redis.eval(SCRIPT_COMPTEUR, { keys: [cle], arguments: [String(ttl)] });
+}
+
 export async function noterEchec(redis, login, ip) {
-    await redis.multi()
-        .incr(cleLogin(login))
-        .expire(cleLogin(login), BLOCAGE_TTL, "NX")
-        .incr(cleIp(ip))
-        .expire(cleIp(ip), BLOCAGE_TTL, "NX")
-        .exec();
+    await compterAvecExpiration(redis, cleLogin(login), BLOCAGE_TTL);
+    await compterAvecExpiration(redis, cleIp(ip), BLOCAGE_TTL);
 }
 
 // Succes : remise a zero du compteur du login seulement

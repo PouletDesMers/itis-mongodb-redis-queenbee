@@ -32,16 +32,18 @@ Aucun mot de passe en clair ni dans la base ni dans le dépôt : le script de d�
 
 ## J3-05 : blocage après cinq échecs
 
-- Échec : `INCR` + `EXPIRE … NX` sur les deux compteurs, dans une transaction `MULTI`.
+- Échec : script Lua (`INCR`, puis `EXPIRE` si le compteur vient d'être créé) sur chaque compteur.
 - À 5 échecs pour un login (ou 20 pour une IP) : **429** sans vérifier le mot de passe.
 - Succès : remise à zéro du compteur du login.
 
 **Note de conception**
 
 1. **Atomicité.** `INCR` puis `EXPIRE` en deux appels séparés : si l'API s'arrête entre les
-   deux, le compteur n'expire jamais et le compte reste bloqué pour toujours. `MULTI` envoie
-   les deux commandes ensemble. `NX` ne pose l'expiration que si elle n'existe pas : un nouvel
-   échec ne relance pas les 15 minutes. Piste : un script Lua ferait la même chose en un aller-retour.
+   deux, le compteur n'expire jamais et le compte reste bloqué pour toujours. Le script Lua
+   est exécuté par Redis d'un seul bloc : rien ne peut s'intercaler, et l'expiration n'est
+   posée qu'à la création du compteur (un nouvel échec ne relance pas les 15 minutes).
+   `MULTI`/`EXEC` aurait aussi été atomique, mais l'utilisateur ACL de l'API (J3-07,
+   moindre privilège) n'autorise que `EVAL` : le Lua respecte cette contrainte.
 2. **Blocage abusif.** N'importe qui peut bloquer un compte en tapant 5 faux mots de passe.
    Parades : blocage temporaire (15 min) ; seuil IP plus haut (20) pour ne pas bloquer
    un réseau partagé ; même message 401 pour login inconnu et mot de passe faux
@@ -56,7 +58,7 @@ Aucun mot de passe en clair ni dans la base ni dans le dépôt : le script de d�
 
 - Middleware placé avant `express.json` et toutes les routes : une requête en trop est
   rejetée au plus tôt, et `/auth/login` reçoit une deuxième barrière contre la force brute.
-- Fenêtre fixe : `INCR debit:<ip>:<numéro de minute>`, au-delà de 60 → **429**
+- Fenêtre fixe : compteur Lua sur `debit:<ip>:<numéro de minute>`, au-delà de 60 → **429**
   avec `Retry-After`. En-têtes `X-RateLimit-Limit` et `X-RateLimit-Remaining`.
 - Si Redis est en panne : on laisse passer (*fail-open*). Une API sans limite vaut mieux
   qu'une API en panne (même choix que le mode `BYPASS` du cache J3-02).
@@ -102,6 +104,21 @@ Name Count
 429     10
 1er 429 a la requete : 61
 ```
+
+### Mode sécurisé (ACL J3-07, `docker compose up -d --build`)
+
+L'utilisateur Redis de l'API n'a pas le droit à `MULTI`, mais a droit à `EVAL` :
+
+```
+> docker exec queenbee-redis sh /redis/cli.sh api MULTI
+NOPERM User queenbee-api has no permissions to run the 'multi' command
+> docker exec queenbee-redis sh /redis/cli.sh api EVAL "return redis.call('INCR', KEYS[1])" 1 debit:preuve
+1
+```
+
+Sur l'API sécurisée (conteneur `queenbee-api`) : six tentatives → 401 ×5 puis 429 ;
+boucle de 70 requêtes → 60 × 200 puis 10 × 429 (1er 429 à la 61e requête).
+Avec `MULTI`, le login aurait répondu 500 et la limitation aurait laissé tout passer.
 
 ## Reproduire
 

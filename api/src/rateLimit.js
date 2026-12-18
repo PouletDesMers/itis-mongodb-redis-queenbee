@@ -1,5 +1,6 @@
 // J3-06 (Securite API) : AJOUT - limitation de debit
 // Fenetre fixe : cle debit:<ip>:<numero de minute>, 60 requetes / min / IP
+import { compterAvecExpiration } from "./auth.js";
 const MAX_PAR_DEFAUT = Number(process.env.RATE_LIMIT_MAX ?? 60);
 
 export function limiterDebit({ redis, max = MAX_PAR_DEFAUT, fenetre = 60, prefixe = "debit" }) {
@@ -9,10 +10,8 @@ export function limiterDebit({ redis, max = MAX_PAR_DEFAUT, fenetre = 60, prefix
         const cle = `${prefixe}:${req.ip}:${Math.floor(maintenant / fenetre)}`;
         let compte;
         try {
-            [compte] = await redis.multi()
-                .incr(cle)
-                .expire(cle, fenetre, "NX")
-                .exec();
+            // J3-06 MODIFIE - script Lua (ACL J3-07 : pas de MULTI)
+            compte = await compterAvecExpiration(redis, cle, fenetre);
         } catch (error) {
             // Redis en panne : on laisse passer (fail-open)
             console.warn("Limitation de debit indisponible :", error.message);
