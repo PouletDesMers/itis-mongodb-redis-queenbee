@@ -103,8 +103,7 @@ quel dans `cursor` pour obtenir la page suivante (`null` à la dernière page).
 Le coût est constant quelle que soit la page, et une inspection ajoutée entre
 deux pages ne crée ni doublon ni saut. Le paramètre `page` (mode `skip` de J2-05)
 reste accepté pour compatibilité ; `cursor` et `page` ensemble répondent `400`.
-Preuves : [`docs/rapport_pagination.md`](../docs/rapport_pagination.md) et
-[`docs/preuve_j2-07.md`](../docs/preuve_j2-07.md).
+Preuve : [`docs/preuve_j2-07.md`](../docs/preuve_j2-07.md).
 
 ## Preuve J2-04 — injection par opérateur
 

@@ -144,5 +144,5 @@ Réponse 201 (extrait) :
 
 ### Limites
 
-- La pagination de `GET /ruches/:id/inspections` est passée de `skip` à un curseur sur (`date`, `_id`) en J2-07 : voir [rapport_pagination.md](rapport_pagination.md). Le paramètre `page` reste accepté pour compatibilité.
+- La pagination de `GET /ruches/:id/inspections` est passée de `skip` à un curseur sur (`date`, `_id`) en J2-07 : voir [preuve_j2-07.md](preuve_j2-07.md). Le paramètre `page` reste accepté pour compatibilité.
 - Il n'y a pas encore d'authentification : `auteur` est envoyé par le client et vaut `u-anonyme` par défaut, en attendant les sessions de J3-04.
