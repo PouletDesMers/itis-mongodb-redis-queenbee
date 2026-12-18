@@ -10,8 +10,13 @@ const REDIS_CONTAINER = process.env.REDIS_CONTAINER ?? "queenbee-redis";
 const MONGO_CONTAINER = process.env.MONGO_CONTAINER ?? "queenbee-mongodb";
 const MONGO_DB = process.env.MONGODB_DB ?? "queenbee";
 
+// Redis est protégé par mot de passe (J3-07) : redis-cli s'authentifie comme
+// administrateur avec le mot de passe lu DANS le conteneur (jamais dans ce script).
+// Sans cela, Redis répond NOAUTH, redis-cli sort quand même avec le code 0, et
+// le taux de réussite afficherait 0 succès / 0 échec sans erreur.
 function redisCli(...args) {
-    return execFileSync("docker", ["exec", REDIS_CONTAINER, "redis-cli", ...args], {
+    return execFileSync("docker", ["exec", REDIS_CONTAINER, "sh", "-c",
+        'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"', "redis-cli", ...args], {
         encoding: "utf8"
     }).trim();
 }

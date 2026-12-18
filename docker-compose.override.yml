@@ -1,0 +1,31 @@
+# J3-07 - Redis sécurisé. Docker Compose lit ce fichier AUTOMATIQUEMENT avec
+# docker-compose.yml : "docker compose up -d" applique le durcissement.
+# (Pour développer sans durcissement : docker compose -f docker-compose.yml up -d)
+#
+# Prérequis : un fichier .env à la racine, copié depuis .env.example et rempli.
+services:
+  redis:
+    # Port NON exposé : Redis n'est joignable que par les conteneurs du réseau
+    # Docker (l'API, l'import), plus depuis la machine hôte.
+    ports: !reset []
+    entrypoint: ["sh", "/redis/entrypoint.sh"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env (copier .env.example)}
+      REDIS_API_PASSWORD: ${REDIS_API_PASSWORD:?REDIS_API_PASSWORD manquant dans .env}
+      REDIS_ALERTES_PASSWORD: ${REDIS_ALERTES_PASSWORD:?REDIS_ALERTES_PASSWORD manquant dans .env}
+    volumes:
+      - ./redis:/redis:ro
+    healthcheck:
+      # redis-cli renvoie le code 0 même quand Redis répond NOAUTH :
+      # on vérifie la réponse PONG, pas seulement le code de sortie.
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" PING | grep -q PONG"]
+
+  # Import du jeu Redis (scripts/import_redis.sh) : compte administrateur.
+  redis-init:
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+
+  # L'API se connecte avec l'utilisateur ACL limité "queenbee-api".
+  api:
+    environment:
+      REDIS_URL: redis://queenbee-api:${REDIS_API_PASSWORD}@redis:6379

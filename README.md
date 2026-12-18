@@ -8,9 +8,24 @@ Ce dépôt fournit un environnement prêt à l'emploi pour manipuler MongoDB et 
 
 ## Démarrage en une commande
 
+**Une seule fois, avant le premier démarrage** : créer le fichier des secrets
+(ignoré par Git, jamais commité), puis remplir chaque valeur.
+
+```bash
+cp .env.example .env
+# une valeur différente par ligne :
+node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+```
+
+Ensuite :
+
 ```bash
 docker compose up -d --build
 ```
+
+Sans `.env`, Docker Compose refuse de démarrer (« REDIS_PASSWORD manquant ») :
+Redis est protégé par mot de passe et n'est plus exposé sur la machine
+(`docker-compose.override.yml`, J3-07).
 
 Puis ouvrir **http://127.0.0.1:3000/docs** (Swagger) et tester l'API.
 Aucune autre étape : au démarrage, le service `mongo-init` prépare la base
@@ -247,11 +262,18 @@ exit
 
 ## 7. Accéder à Redis
 
-Ouvrir le terminal Redis :
+Redis est sécurisé (J3-07) : mot de passe, utilisateurs ACL, port non exposé.
+Ouvrir le terminal Redis en administrateur (le mot de passe est lu dans le
+conteneur, il n'est ni tapé ni affiché) :
 
 ```bash
-docker exec -it queenbee-redis redis-cli
+docker exec -it queenbee-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli'
 ```
+
+Sans authentification, Redis répond `NOAUTH Authentication required.`
+Pour développer sans durcissement (port 6379 ouvert, sans mot de passe, par
+exemple pour lancer `npm test` depuis la machine) :
+`docker compose -f docker-compose.yml up -d`.
 
 Tester la connexion :
 
@@ -287,7 +309,10 @@ EXIT
 **Accès Redis :**
 
 - Conteneur : `queenbee-redis`
-- Port : `6379`
+- Port : `6379`, joignable seulement depuis le réseau Docker (pas depuis la machine)
+- Utilisateurs : `default` (administrateur), `queenbee-api` (l'API, clés et
+  commandes limitées), `alertes-lecteur` (abonnement aux alertes uniquement) ;
+  voir [`redis/entrypoint.sh`](redis/entrypoint.sh)
 
 ## 8. Consulter les logs
 

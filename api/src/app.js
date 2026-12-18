@@ -55,6 +55,30 @@ function parsePositiveInteger(value, fallback, maximum) {
     return Number.isSafeInteger(parsed) && parsed <= maximum ? parsed : null;
 }
 
+// J3-08 - Alerte en temps réel : publication sur le canal alertes:<site> quand une
+// inspection CRITIQUE est enregistrée. Les abonnés connectés à cet instant la
+// reçoivent ; rien n'est stocké (publication/abonnement, pas de file durable).
+// Redis n'est pas la source de vérité : si la publication échoue, l'inspection
+// reste enregistrée dans MongoDB et l'API répond normalement.
+export async function publierAlerte(redis, site, inspection) {
+    if (!redis || !redis.isReady || !site || inspection.etat !== "critique") {
+        return 0;
+    }
+    try {
+        // Minimisation : ni auteur ni texte libre dans le message (données personnelles)
+        return await redis.publish(`alertes:${site}`, JSON.stringify({
+            type: "inspection_critique",
+            ruche_id: inspection.ruche_id,
+            site,
+            date: inspection.date,
+            inspection_id: inspection._id.toString()
+        }));
+    } catch (error) {
+        console.warn("Alerte non publiée :", error.message);
+        return 0;
+    }
+}
+
 function serializeInspection(inspection) {
     return {
         ...inspection,
@@ -225,6 +249,9 @@ export function createApp({ db, redis = null }) {
 
             if (inserted && hive.site) {
                 await invalidateSiteSynthese(redis, hive.site);
+                // J3-08 : seulement à la CRÉATION. Un renvoi après coupure réseau
+                // (200, rejeu idempotent) ne déclenche pas une seconde alerte.
+                await publierAlerte(redis, hive.site, existing);
             }
 
             res.status(inserted ? 201 : 200).json({
