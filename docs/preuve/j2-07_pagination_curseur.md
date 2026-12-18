@@ -1,10 +1,10 @@
 # PAGINATION PAR CURSEUR (J2-07)
 
 **Fichiers :**
-- [`api/src/app.js`](../api/src/app.js) : route `GET /ruches/:id/inspections` (curseur), fonctions `encoderCurseur` et `decoderCurseur`
-- [`api/src/server.js`](../api/src/server.js) (`ruche_date_id`) et [`mongo/setup_indexes.js`](../mongo/setup_indexes.js) (`ruche_date_id` et `date_id`) : index
-- [`mongo/pagination_j2-07.js`](../mongo/pagination_j2-07.js) : mesure `explain` comparant `skip` et le curseur (base jetable, 5 ruches)
-- [`scripts/generate_inspections.js`](../scripts/generate_inspections.js) et [`scripts/explain_pagination.js`](../scripts/explain_pagination.js) : mesure complémentaire sans index / index du sujet / index ESR (Cas 3 ci-dessous)
+- [`api/src/app.js`](../../api/src/app.js) : route `GET /ruches/:id/inspections` (curseur), fonctions `encoderCurseur` et `decoderCurseur`
+- [`api/src/server.js`](../../api/src/server.js) (`ruche_date_id`) et [`mongo/setup_indexes.js`](../../mongo/setup_indexes.js) (`ruche_date_id` et `date_id`) : index
+- [`mongo/pagination_j2-07.js`](../../mongo/pagination_j2-07.js) : mesure `explain` comparant `skip` et le curseur (base jetable, 5 ruches)
+- [`scripts/generate_inspections.js`](../../scripts/generate_inspections.js) et [`scripts/explain_pagination.js`](../../scripts/explain_pagination.js) : mesure complémentaire sans index / index du sujet / index ESR (Cas 3 ci-dessous)
 
 ```bash
 docker cp mongo/pagination_j2-07.js queenbee-mongodb:/tmp/p.js

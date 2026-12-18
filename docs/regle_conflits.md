@@ -108,4 +108,4 @@ Le scénario crée une inspection, la rejoue, puis fait synchroniser **en même
 temps** (`Promise.all`) deux téléphones partis de la v1. Il vérifie ensuite
 l'état final, le rejeu et la version impossible.
 
-Résultat : **14 vérifications OK, 0 échec**. Voir [preuve_j2-06.txt](preuve_j2-06.txt).
+Résultat : **14 vérifications OK, 0 échec**. Voir [preuve/j2-06_hors_connexion.md](preuve/j2-06_hors_connexion.md).

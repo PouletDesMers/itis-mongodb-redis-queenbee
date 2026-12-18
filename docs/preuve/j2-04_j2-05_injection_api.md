@@ -8,7 +8,7 @@ Toutes les requêtes ci-dessous ont été jouées le 17/12/2026 contre MongoDB l
 
 ### Montage
 
-[`api/demo/injection_login.js`](../api/demo/injection_login.js) reproduit la route de connexion de l'API d'exercice vue en séance, en deux versions côte à côte :
+[`api/demo/injection_login.js`](../../api/demo/injection_login.js) reproduit la route de connexion de l'API d'exercice vue en séance, en deux versions côte à côte :
 
 | Route | Code |
 |---|---|
@@ -65,7 +65,7 @@ JSON permet d'envoyer un **objet** là où le code attend une **chaîne**. `{ "$
 
 La correction a deux niveaux, conformes à l'énoncé :
 
-1. **Rejet des clés commençant par `$`** (et contenant `.`), à toute profondeur : `hasUnsafeKeys` dans [`api/src/validation.js`](../api/src/validation.js), la même fonction que celle utilisée par l'API d'inspections.
+1. **Rejet des clés commençant par `$`** (et contenant `.`), à toute profondeur : `hasUnsafeKeys` dans [`api/src/validation.js`](../../api/src/validation.js), la même fonction que celle utilisée par l'API d'inspections.
 2. **Contrôle des types** : `typeof login === "string"` et `typeof password === "string"`. Il bloque aussi les tableaux et les nombres, que le premier niveau ne voit pas.
 
 ### Dans l'API d'inspections
@@ -83,7 +83,7 @@ Aucune inspection n'est écrite (vérifié par le test automatique), et le refus
 
 ## J2-05 · API d'inspections
 
-Code : [`api/src/`](../api/src/). Node.js et Express, **pilote natif `mongodb`**, **un seul `MongoClient` partagé** (`maxPoolSize: 10`) créé au démarrage dans [`server.js`](../api/src/server.js) et injecté dans l'application. Documentation et commandes : [`api/README.md`](../api/README.md).
+Code : [`api/src/`](../../api/src/). Node.js et Express, **pilote natif `mongodb`**, **un seul `MongoClient` partagé** (`maxPoolSize: 10`) créé au démarrage dans [`server.js`](../../api/src/server.js) et injecté dans l'application. Documentation et commandes : [`api/README.md`](../../api/README.md).
 
 ### Jeu de requêtes de test (curl, depuis `api/`, API lancée par `npm start`)
 
@@ -120,7 +120,7 @@ Réponse 201 (extrait) :
 
 ### Tests automatiques
 
-`npm test` (depuis `api/`) crée une base `queenbee_api_test_*` isolée et la supprime à la fin. Résultat : **16 tests sur 16** (les 5 derniers viennent du contrôle de cohérence, voir [controle_coherence.md](controle_coherence.md)).
+`npm test` (depuis `api/`) crée une base `queenbee_api_test_*` isolée et la supprime à la fin. Résultat : **16 tests sur 16** (les 5 derniers viennent du contrôle de cohérence, voir [controle_coherence.md](../controle_coherence.md)).
 
 ```
 ✔ crée une inspection, relit par id et rejoue un POST idempotent
@@ -144,5 +144,5 @@ Réponse 201 (extrait) :
 
 ### Limites
 
-- La pagination de `GET /ruches/:id/inspections` est passée de `skip` à un curseur sur (`date`, `_id`) en J2-07 : voir [preuve_j2-07.md](preuve_j2-07.md). Le paramètre `page` reste accepté pour compatibilité.
+- La pagination de `GET /ruches/:id/inspections` est passée de `skip` à un curseur sur (`date`, `_id`) en J2-07 : voir [j2-07_pagination_curseur.md](j2-07_pagination_curseur.md). Le paramètre `page` reste accepté pour compatibilité.
 - Il n'y a pas encore d'authentification : `auteur` est envoyé par le client et vaut `u-anonyme` par défaut, en attendant les sessions de J3-04.

@@ -1,6 +1,6 @@
 # PIPELINES D'AGRÉGATION ET ORDRE DES ÉTAPES (J2-01, J2-02)
 
-Script : [`mongo/pipelines_j2.js`](../mongo/pipelines_j2.js)
+Script : [`mongo/pipelines_j2.js`](../../mongo/pipelines_j2.js)
 
 ```bash
 docker cp mongo/pipelines_j2.js queenbee-mongodb:/tmp/p.js

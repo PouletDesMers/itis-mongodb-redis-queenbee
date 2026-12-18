@@ -1,10 +1,10 @@
 # VALIDATION DE SCHÉMA (J2-03)
 
 **Fichiers :**
-- [`mongo/schemas/measures.schema.js`](../mongo/schemas/measures.schema.js) : schéma JSON des mesures
-- [`mongo/schemas/inspections.schema.js`](../mongo/schemas/inspections.schema.js) : schéma JSON des inspections
-- [`mongo/schemas/appliquer_schemas.js`](../mongo/schemas/appliquer_schemas.js) : `collMod` et démonstration des rejets
-- [`scripts/appliquer_schemas.sh`](../scripts/appliquer_schemas.sh) : lanceur, rejouable
+- [`mongo/schemas/measures.schema.js`](../../mongo/schemas/measures.schema.js) : schéma JSON des mesures
+- [`mongo/schemas/inspections.schema.js`](../../mongo/schemas/inspections.schema.js) : schéma JSON des inspections
+- [`mongo/schemas/appliquer_schemas.js`](../../mongo/schemas/appliquer_schemas.js) : `collMod` et démonstration des rejets
+- [`scripts/appliquer_schemas.sh`](../../scripts/appliquer_schemas.sh) : lanceur, rejouable
 
 ```bash
 ./scripts/appliquer_schemas.sh
@@ -86,10 +86,10 @@ Le script les supprime aussitôt avec `deleteOne` sur leur `_id`.
 
 ## Lien avec l'API
 
-L'API ([`api/src/validation.js`](../api/src/validation.js)) applique les mêmes règles **avant** d'écrire et répond `400` avec un message clair. Le schéma MongoDB est la **dernière barrière** : si un document le viole malgré tout (code 121), l'API répond `400` et journalise le refus dans `rejets` (J2-09). Les deux niveaux sont voulus : l'API pour des messages utiles au client, le schéma pour protéger la base contre tout autre écrivain (scripts, imports, shell).
+L'API ([`api/src/validation.js`](../../api/src/validation.js)) applique les mêmes règles **avant** d'écrire et répond `400` avec un message clair. Le schéma MongoDB est la **dernière barrière** : si un document le viole malgré tout (code 121), l'API répond `400` et journalise le refus dans `rejets` (J2-09). Les deux niveaux sont voulus : l'API pour des messages utiles au client, le schéma pour protéger la base contre tout autre écrivain (scripts, imports, shell).
 
 ## Limites
 
-- Les bornes de température du schéma (0 à 60 °C) sont absolues, valables pour tous les sites. Le contrôle fin, par site et par mois, est fait par l'API avec le référentiel `sites_ref` : voir [`controle_coherence.md`](controle_coherence.md). Un schéma `hives` a aussi été ajouté.
+- Les bornes de température du schéma (0 à 60 °C) sont absolues, valables pour tous les sites. Le contrôle fin, par site et par mois, est fait par l'API avec le référentiel `sites_ref` : voir [`controle_coherence.md`](../controle_coherence.md). Un schéma `hives` a aussi été ajouté.
 - Le schéma ne vérifie pas que `ruche_id` existe dans `hives` : MongoDB n'a pas de clé étrangère. C'est l'API qui le contrôle (réponse `404`).
 - Un écrivain qui a le privilège `bypassDocumentValidation` peut contourner le schéma : le compte applicatif ne doit pas l'avoir (fiche de gouvernance, axe 5).

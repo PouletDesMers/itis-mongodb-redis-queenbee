@@ -103,7 +103,7 @@ quel dans `cursor` pour obtenir la page suivante (`null` à la dernière page).
 Le coût est constant quelle que soit la page, et une inspection ajoutée entre
 deux pages ne crée ni doublon ni saut. Le paramètre `page` (mode `skip` de J2-05)
 reste accepté pour compatibilité ; `cursor` et `page` ensemble répondent `400`.
-Preuve : [`docs/preuve_j2-07.md`](../docs/preuve_j2-07.md).
+Preuve : [`docs/preuve/j2-07_pagination_curseur.md`](../docs/preuve/j2-07_pagination_curseur.md).
 
 ## Preuve J2-04 — injection par opérateur
 
@@ -119,7 +119,7 @@ curl.exe -i -X POST http://127.0.0.1:3001/apres/login -H "Content-Type: applicat
 
 La même protection (`hasUnsafeKeys` + contrôle des types) s'applique à
 `POST /inspections` : `examples/injection.json` répond `400`.
-Résultats complets : [`docs/preuve_j2-04_j2-05.md`](../docs/preuve_j2-04_j2-05.md).
+Résultats complets : [`docs/preuve/j2-04_j2-05_injection_api.md`](../docs/preuve/j2-04_j2-05_injection_api.md).
 
 ## Vérification manuelle avec curl
 

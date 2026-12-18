@@ -1,6 +1,6 @@
 # SAUVEGARDE ET RESTAURATION (J2-08)
 
-Script : [`scripts/backup.sh`](../scripts/backup.sh)
+Script : [`scripts/backup.sh`](../../scripts/backup.sh)
 
 ```bash
 ./scripts/backup.sh

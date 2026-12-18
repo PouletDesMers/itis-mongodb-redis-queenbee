@@ -193,11 +193,11 @@ Pour rejouer la démonstration depuis le début : `docker compose up -d` (l'insp
 |---|---|
 | Choix de stockage, modèle | `docs/choix_architecture.md`, `docs/modele_documents.md` |
 | Index | `docs/rapport_index.md` |
-| Agrégations, ordre des étapes | `docs/preuve_j2-01_j2-02.md` |
-| Schéma | `docs/preuve_j2-03.md` |
-| Injection, API | `docs/preuve_j2-04_j2-05.md` |
-| Hors connexion, conflits | `docs/regle_conflits.md`, `docs/preuve_j2-06.txt` |
-| Pagination par curseur | `docs/preuve_j2-07.md` |
-| Sauvegarde | `docs/preuve_j2-08.md` |
-| Traçabilité, dictionnaire | `docs/preuve_j2-09.md`, `docs/dictionnaire.md` |
+| Agrégations, ordre des étapes | `docs/preuve/j2-01_j2-02_pipelines.md` |
+| Schéma | `docs/preuve/j2-03_validation_schemas.md` |
+| Injection, API | `docs/preuve/j2-04_j2-05_injection_api.md` |
+| Hors connexion, conflits | `docs/regle_conflits.md`, `docs/preuve/j2-06_hors_connexion.md` |
+| Pagination par curseur | `docs/preuve/j2-07_pagination_curseur.md` |
+| Sauvegarde | `docs/preuve/j2-08_sauvegarde.md` |
+| Traçabilité, dictionnaire | `docs/preuve/j2-09_qualite_tracabilite.md`, `docs/dictionnaire.md` |
 | Cohérence des données, doublons | `docs/controle_coherence.md` |

@@ -452,14 +452,14 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
 
 | Réf. | Commande | Preuve |
 |---|---|---|
-| J2-01, J2-02 | `docker cp mongo/pipelines_j2.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/p.js` | [`docs/preuve_j2-01_j2-02.md`](docs/preuve_j2-01_j2-02.md) |
-| J2-03 | `./scripts/appliquer_schemas.sh` | [`docs/preuve_j2-03.md`](docs/preuve_j2-03.md) |
-| J2-04, J2-05 | `cd api ; npm test` et `node demo/injection_login.js` | [`docs/preuve_j2-04_j2-05.md`](docs/preuve_j2-04_j2-05.md) |
-| J2-06 | `node scripts/simulate_sync.js` (API démarrée) | [`docs/regle_conflits.md`](docs/regle_conflits.md), [`docs/preuve_j2-06.txt`](docs/preuve_j2-06.txt) |
-| J2-07 | `docker cp mongo/pagination_j2-07.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh --quiet --file /tmp/p.js` ; complément : `scripts/generate_inspections.js` puis `scripts/explain_pagination.js` | [`docs/preuve_j2-07.md`](docs/preuve_j2-07.md) |
-| J2-08 | `./scripts/backup.sh` | [`docs/preuve_j2-08.md`](docs/preuve_j2-08.md) |
+| J2-01, J2-02 | `docker cp mongo/pipelines_j2.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/p.js` | [`docs/preuve/j2-01_j2-02_pipelines.md`](docs/preuve/j2-01_j2-02_pipelines.md) |
+| J2-03 | `./scripts/appliquer_schemas.sh` | [`docs/preuve/j2-03_validation_schemas.md`](docs/preuve/j2-03_validation_schemas.md) |
+| J2-04, J2-05 | `cd api ; npm test` et `node demo/injection_login.js` | [`docs/preuve/j2-04_j2-05_injection_api.md`](docs/preuve/j2-04_j2-05_injection_api.md) |
+| J2-06 | `node scripts/simulate_sync.js` (API démarrée) | [`docs/regle_conflits.md`](docs/regle_conflits.md), [`docs/preuve/j2-06_hors_connexion.md`](docs/preuve/j2-06_hors_connexion.md) |
+| J2-07 | `docker cp mongo/pagination_j2-07.js queenbee-mongodb:/tmp/p.js` puis `docker exec queenbee-mongodb mongosh --quiet --file /tmp/p.js` ; complément : `scripts/generate_inspections.js` puis `scripts/explain_pagination.js` | [`docs/preuve/j2-07_pagination_curseur.md`](docs/preuve/j2-07_pagination_curseur.md) |
+| J2-08 | `./scripts/backup.sh` | [`docs/preuve/j2-08_sauvegarde.md`](docs/preuve/j2-08_sauvegarde.md) |
 | Cohérence | `docker cp mongo/controle_coherence.js queenbee-mongodb:/tmp/c.js` puis `docker exec queenbee-mongodb mongosh queenbee --quiet --file /tmp/c.js` | [`docs/controle_coherence.md`](docs/controle_coherence.md) |
-| J2-09 | `mongo/indicateur_rejets.js` | [`docs/preuve_j2-09.md`](docs/preuve_j2-09.md), [`docs/dictionnaire.md`](docs/dictionnaire.md) |
+| J2-09 | `mongo/indicateur_rejets.js` | [`docs/preuve/j2-09_qualite_tracabilite.md`](docs/preuve/j2-09_qualite_tracabilite.md), [`docs/dictionnaire.md`](docs/dictionnaire.md) |
 
 Appliquer les schémas (J2-03) **après** la génération des mesures (J1-06) :
 le script vérifie d'abord que les documents existants sont conformes.

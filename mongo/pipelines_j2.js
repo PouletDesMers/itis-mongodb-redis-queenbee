@@ -1,7 +1,7 @@
 // J2-01 + J2-02 - Pipelines d'agregation QueenBee
 // Execution : docker exec -i queenbee-mongodb mongosh queenbee --quiet < mongo/pipelines_j2.js
 // Prerequis : jeu volumineux J1-06 (115 200 mesures) et index { ruche_id: 1, date: -1 } (J1-07).
-// Resultats commentes : docs/preuve_j2-01_j2-02.md
+// Resultats commentes : docs/preuve/j2-01_j2-02_pipelines.md
 
 // Jeu de test pour le pipeline (b) : dans le jeu de depart toutes les ruches ont
 // une inspection recente, le resultat serait vide (piege connu, chapitre 11).

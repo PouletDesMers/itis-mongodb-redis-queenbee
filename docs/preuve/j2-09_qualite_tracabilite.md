@@ -1,18 +1,18 @@
 # QUALITÉ ET TRAÇABILITÉ (J2-09)
 
 **Fichiers :**
-- [`api/src/app.js`](../api/src/app.js) : champs de traçabilité et journal des rejets
-- [`api/src/validation.js`](../api/src/validation.js) : contrôle de `auteur` et `origine`
-- [`api/src/server.js`](../api/src/server.js) : index TTL du journal
-- [`mongo/indicateur_rejets.js`](../mongo/indicateur_rejets.js) : indicateur de rejet
-- [`docs/dictionnaire.md`](dictionnaire.md) : mis à jour (nouveaux champs, collection `rejets`, tableau des règles de qualité)
+- [`api/src/app.js`](../../api/src/app.js) : champs de traçabilité et journal des rejets
+- [`api/src/validation.js`](../../api/src/validation.js) : contrôle de `auteur` et `origine`
+- [`api/src/server.js`](../../api/src/server.js) : index TTL du journal
+- [`mongo/indicateur_rejets.js`](../../mongo/indicateur_rejets.js) : indicateur de rejet
+- [`docs/dictionnaire.md`](../dictionnaire.md) : mis à jour (nouveaux champs, collection `rejets`, tableau des règles de qualité)
 
 ## 1. Règles de qualité
 
 | Règle | Où | Preuve |
 |---|---|---|
-| Schéma JSON (types, champs obligatoires, bornes) | MongoDB, `collMod` strict / error | [preuve_j2-03.md](preuve_j2-03.md) : 9 refus et 2 acceptations |
-| Validation des entrées et rejet des opérateurs `$` | API, `validation.js` | [preuve_j2-04_j2-05.md](preuve_j2-04_j2-05.md) |
+| Schéma JSON (types, champs obligatoires, bornes) | MongoDB, `collMod` strict / error | [j2-03_validation_schemas.md](j2-03_validation_schemas.md) : 9 refus et 2 acceptations |
+| Validation des entrées et rejet des opérateurs `$` | API, `validation.js` | [j2-04_j2-05_injection_api.md](j2-04_j2-05_injection_api.md) |
 | Idempotence (`client_uuid` unique, `upsert` + `$setOnInsert`) | API + index `client_uuid_unique` | POST rejoué → `200`, aucun doublon |
 | Intégrité référentielle (ruche existante) | API | ruche `RU-9999` → `404` |
 | **Tout refus est journalisé** | API → collection `rejets` | ci-dessous |
@@ -58,7 +58,7 @@ La collection `rejets` est alimentée à chaque réponse `400`, `404` ou `409` d
 
 **Rétention (axe 6) :** 90 jours, purge automatique par l'index TTL `rejets_ttl_90j` (`expireAfterSeconds: 7776000`).
 
-Journal après le jeu de requêtes de [preuve_j2-04_j2-05.md](preuve_j2-04_j2-05.md) :
+Journal après le jeu de requêtes de [j2-04_j2-05_injection_api.md](j2-04_j2-05_injection_api.md) :
 
 ```js
 [

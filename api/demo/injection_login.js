@@ -9,7 +9,7 @@
 // pour isoler le sujet (l'injection). Une vraie API stocke un hachage (scrypt/argon2)
 // et compare le hachage ; c'est traité avec les sessions en J3-04.
 //
-// Lancer : node demo/injection_login.js   (puis voir docs/preuve_j2-04.md)
+// Lancer : node demo/injection_login.js   (puis voir docs/preuve/j2-04_j2-05_injection_api.md)
 import express from "express";
 import { MongoClient } from "mongodb";
 import { hasUnsafeKeys } from "../src/validation.js";

@@ -1,6 +1,6 @@
 # J1-02 — Prise en main CRUD MongoDB
 
-Le script [`../scripts/j1_crud.js`](../scripts/j1_crud.js) est la preuve
+Le script [`scripts/j1_crud.js`](../../scripts/j1_crud.js) est la preuve
 exécutable du cycle CRUD. Il crée trois ruches de test aux caractéristiques
 différentes, puis réalise le cycle complet d'une inspection.
 
