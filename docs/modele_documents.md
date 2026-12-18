@@ -43,7 +43,7 @@ erDiagram
         float poids_kg
     }
 ```
-Generation automatic à partir de la base:
+Generation automatique à partir de la base:
 
 ![alt text](img/queenbee_18_12_2026.png)
 ## 2. Exemples de documents
