@@ -1,0 +1,119 @@
+{
+  "hives": [
+    {
+      "id": "RU-0142",
+      "site": "Kolda-03",
+      "poids": "41.2",
+      "temperature": "34.5",
+      "humidite": "65",
+      "etat": "bon",
+      "niveau_risque": 8.5
+    },
+    {
+      "id": "RU-0143",
+      "site": "Kolda-03",
+      "poids": "28.4",
+      "temperature": "39.8",
+      "humidite": "72",
+      "etat": "alerte",
+      "niveau_risque": 9.2
+    },
+    {
+      "id": "RU-0150",
+      "site": "Kolda-03",
+      "poids": "36.7",
+      "temperature": "33.1",
+      "humidite": "61",
+      "etat": "bon",
+      "niveau_risque": 3.2
+    },
+    {
+      "id": "RU-0171",
+      "site": "Tambacounda-01",
+      "poids": "25.6",
+      "temperature": "37.9",
+      "humidite": "78",
+      "etat": "surveillance",
+      "niveau_risque": 6.1
+    },
+    {
+      "id": "RU-0202",
+      "site": "Tambacounda-01",
+      "poids": "19.8",
+      "temperature": "40.1",
+      "humidite": "82",
+      "etat": "critique",
+      "niveau_risque": 9.8
+    }
+  ],
+  "alerts": [
+    {
+      "id": "alerte:1042",
+      "message": "RU-0143 : température anormalement élevée"
+    },
+    {
+      "id": "alerte:1043",
+      "message": "RU-0171 : humidité élevée"
+    },
+    {
+      "id": "alerte:1044",
+      "message": "RU-0202 : poids en chute"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "session:a1b2c3",
+      "user": "user:217",
+      "ttl": 1800
+    },
+    {
+      "id": "session:d4e5f6",
+      "user": "user:218",
+      "ttl": 1800
+    }
+  ],
+  "login_failures": [
+    {
+      "login": "apiculteur_A",
+      "count": 2,
+      "ttl": 900
+    },
+    {
+      "login": "apiculteur_B",
+      "count": 4,
+      "ttl": 900
+    }
+  ],
+  "rate_limits": [
+    {
+      "ip": "192.0.2.10",
+      "window": "202612171000",
+      "count": 12,
+      "ttl": 60
+    },
+    {
+      "ip": "192.0.2.11",
+      "window": "202612171000",
+      "count": 45,
+      "ttl": 60
+    }
+  ],
+  "dashboard": [
+    {
+      "site": "Kolda-03",
+      "total_ruches": 3,
+      "temperature_moyenne": 35.8,
+      "poids_total": 106.3,
+      "alertes": 1,
+      "ttl": 300
+    },
+    {
+      "site": "Tambacounda-01",
+      "total_ruches": 2,
+      "temperature_moyenne": 39.0,
+      "poids_total": 45.4,
+      "alertes": 1,
+      "ttl": 300
+    }
+  ]
+}

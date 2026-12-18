@@ -44,8 +44,8 @@ services:
     depends_on:
       mongo-init:
         condition: service_completed_successfully
-      redis:
-        condition: service_started
+      redis-init:
+        condition: service_completed_successfully
     environment:
       MONGODB_URI: mongodb://mongodb:27017
       MONGODB_DB: queenbee
@@ -61,6 +61,31 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-init:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM redis:7-alpine
+        RUN apk add --no-cache bash python3
+    image: queenbee-redis-init
+    container_name: queenbee-redis-init
+    restart: "no"
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - ./data:/app/data:ro
+      - ./scripts:/app/scripts:ro
+    entrypoint: ["bash", "/app/scripts/import_redis.sh"]
 
   postgres:
     image: postgres:17-alpine
