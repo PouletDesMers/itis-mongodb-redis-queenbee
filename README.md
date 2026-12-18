@@ -12,6 +12,14 @@ Ce dépôt fournit un environnement prêt à l'emploi pour manipuler MongoDB et 
 docker compose up -d --build
 ```
 
+C'est tout : **aucun fichier `.env` à créer.** Au premier démarrage, le service
+`secrets-init` génère des mots de passe aléatoires (Redis et JWT) dans un volume
+Docker, `secrets`, qui n'est jamais dans le dépôt. Redis démarre protégé par mot
+de passe, avec des utilisateurs ACL limités, et n'est pas exposé sur la machine
+(`docker-compose.override.yml`, J3-07). Les secrets sont conservés aux démarrages
+suivants. Le fichier `.env` est facultatif : voir `.env.example` pour imposer ses
+propres valeurs.
+
 Puis ouvrir **http://127.0.0.1:3000/docs** (Swagger) et tester l'API.
 Aucune autre étape : au démarrage, le service `mongo-init` prépare la base
 automatiquement (environ 10 secondes la première fois), puis l'API démarre.
@@ -50,12 +58,12 @@ Swagger, puis **contrôle de cohérence de toute la base** (bilan dans
 
 ## Équipe et répartition
 
-| Rôle | Tâches J2 | Livrables |
+| Membre | Jour 2 · MongoDB | Jour 3 · Redis |
 |---|---|---|
-| Membre 1 · Architecte données | J2-01, J2-02 | `mongo/pipelines_j2.js`, explain commentés |
-| Membre 2 · Responsable API | J2-04, J2-05 | `api/` (routes, tests, Swagger), preuve d'injection |
-| Membre 3 · Responsable Perfs & Sync | J2-06, J2-07 | idempotence et conflits, `scripts/simulate_sync.js`, pagination par curseur |
-| Membre 4 · Responsable Gouvernance | J2-03, J2-08, J2-09 | `mongo/schemas/`, `scripts/backup.sh`, `docs/dictionnaire.md` |
+| **Clément** | Architecte données : pipelines d'agrégation (J2-01, J2-02) | Cache & performances : client Redis, cache de la synthèse, mesures (J3-02, J3-03) |
+| **Aimé Césaire** | Responsable API : routes, tests, Swagger, injection (J2-04, J2-05) | Sécurité applicative : authentification, limitation de débit (J3-04, J3-05, J3-06) |
+| **Riantsoa** | Perfs & synchronisation : hors connexion, pagination par curseur (J2-06, J2-07) | Infrastructure Redis & alertes : structures, sécurisation, publication/abonnement (J3-01, J3-07, J3-08) |
+| **Brice** | Gouvernance : schémas de validation, sauvegarde, traçabilité (J2-03, J2-08, J2-09) | Gouvernance & oral (J3-09, J3-10) |
 
 ## Résultats principaux (jours 1 et 2)
 
@@ -247,11 +255,22 @@ exit
 
 ## 7. Accéder à Redis
 
-Ouvrir le terminal Redis :
+Redis est sécurisé (J3-07) : mot de passe, utilisateurs ACL, port non exposé.
+Ouvrir le terminal Redis en administrateur (le mot de passe généré est lu dans
+le conteneur, il n'est ni tapé ni affiché) :
 
 ```bash
-docker exec -it queenbee-redis redis-cli
+docker exec -it queenbee-redis sh /redis/cli.sh admin
 ```
+
+Avec un compte limité : `sh /redis/cli.sh api` (utilisateur de l'API) ou
+`sh /redis/cli.sh alertes` (abonnement aux alertes seulement). Une commande
+peut suivre : `docker exec queenbee-redis sh /redis/cli.sh api PING`.
+
+Sans authentification, Redis répond `NOAUTH Authentication required.`
+Pour développer sans durcissement (port 6379 ouvert, sans mot de passe, par
+exemple pour lancer `npm test` depuis la machine) :
+`docker compose -f docker-compose.yml up -d`.
 
 Tester la connexion :
 
@@ -287,7 +306,10 @@ EXIT
 **Accès Redis :**
 
 - Conteneur : `queenbee-redis`
-- Port : `6379`
+- Port : `6379`, joignable seulement depuis le réseau Docker (pas depuis la machine)
+- Utilisateurs : `default` (administrateur), `queenbee-api` (l'API, clés et
+  commandes limitées), `alertes-lecteur` (abonnement aux alertes uniquement) ;
+  voir [`redis/entrypoint.sh`](redis/entrypoint.sh)
 
 ## 8. Consulter les logs
 
@@ -463,6 +485,18 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
 
 Appliquer les schémas (J2-03) **après** la génération des mesures (J1-06) :
 le script vérifie d'abord que les documents existants sont conformes.
+
+### Preuves J3
+
+| Réf. | Commande | Preuve |
+|---|---|---|
+| J3-01 | `docker exec queenbee-redis sh /redis/j3-01_structures.sh` | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| J3-02 | `curl -i http://127.0.0.1:3000/sites/Kolda-03/synthese` (deux fois : `MISS` puis `HIT`) | [`docs/preuve/j3-02_j3-03_cache.md`](docs/preuve/j3-02_j3-03_cache.md) |
+| J3-03 | `node scripts/benchmark_cache.js` | [`docs/rapport_mesure.pdf`](docs/rapport_mesure.pdf) ([Markdown](docs/rapport_mesure.md)) |
+| J3-07 | `docker exec queenbee-redis redis-cli PING` → `NOAUTH` | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| J3-08 | `docker exec -it queenbee-redis sh /redis/cli.sh alertes PSUBSCRIBE "alertes:*"`, puis une inspection critique dans Swagger | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| J3-09 | — | [`docs/gouvernance.md`](docs/gouvernance.md) (fiche de gouvernance, 10 rubriques) |
+| J3-10 | — | [`presentation/support_5min.md`](presentation/support_5min.md) (6 diapositives, minutage, répartition de la parole) |
 
 ## 12. Informations techniques
 

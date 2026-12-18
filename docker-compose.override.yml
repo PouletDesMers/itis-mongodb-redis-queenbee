@@ -1,0 +1,53 @@
+# J3-07 - Redis sécurisé. Docker Compose lit ce fichier AUTOMATIQUEMENT avec
+# docker-compose.yml : "docker compose up -d --build" suffit, rien à préparer.
+#
+# - Mots de passe générés au premier démarrage (service secrets-init), rangés dans
+#   le volume "secrets" : jamais dans le dépôt. Un .env est FACULTATIF (.env.example).
+# - Utilisateurs ACL : administrateur, API (clés et commandes limitées), lecteur d'alertes.
+# - Port 6379 NON exposé : Redis n'est joignable que par les conteneurs du projet.
+# Pour développer sans durcissement (npm test depuis la machine) :
+#   docker compose -f docker-compose.yml up -d
+services:
+  secrets-init:
+    image: redis:7-alpine
+    container_name: queenbee-secrets-init
+    restart: "no"
+    entrypoint: ["sh", "/redis/generer_secrets.sh"]
+    environment:   # facultatif : valeurs imposées par un .env, sinon générées
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_API_PASSWORD: ${REDIS_API_PASSWORD:-}
+      REDIS_ALERTES_PASSWORD: ${REDIS_ALERTES_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+    volumes:
+      - ./redis:/redis:ro
+      - secrets:/secrets
+
+  redis:
+    ports: !reset []
+    entrypoint: ["sh", "/redis/entrypoint.sh"]
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./redis:/redis:ro
+      - secrets:/secrets:ro
+    healthcheck:
+      # redis-cli renvoie le code 0 même quand Redis répond NOAUTH :
+      # on vérifie la réponse PONG, pas seulement le code de sortie.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /secrets/redis_password)\" redis-cli PING | grep -q PONG"]
+
+  # Import du jeu Redis de l'exercice (scripts/import_redis.sh) : compte administrateur.
+  redis-init:
+    entrypoint: ["sh", "-c", "export REDISCLI_AUTH=\"$$(cat /secrets/redis_password)\"; exec bash /app/scripts/import_redis.sh"]
+    volumes:
+      - secrets:/secrets:ro
+
+  # L'API se connecte avec l'utilisateur ACL limité "queenbee-api".
+  api:
+    entrypoint: ["sh", "/redis/demarrer_api.sh"]
+    volumes:
+      - ./redis:/redis:ro
+      - secrets:/secrets:ro
+
+volumes:
+  secrets:
