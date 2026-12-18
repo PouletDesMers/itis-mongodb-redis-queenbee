@@ -79,8 +79,16 @@ d'exemple vont maintenant dans `exemple:synthese:<site>`.
 
 Détail et interprétation : **[rapport de mesure](../rapport_mesure.md)** (une page, [PDF](../rapport_mesure.pdf)).
 
-Rejouer la mesure (pile démarrée, ≥ 100 000 mesures) :
+Rejouer la mesure (pile démarrée, ≥ 100 000 mesures). La limitation de débit (J3-06,
+60 requêtes par minute) bloquerait la mesure, qui envoie plus de 200 requêtes en quelques
+secondes : on la relève le temps du test, puis on la remet (PowerShell) :
 
-```bash
+```powershell
+$env:RATE_LIMIT_MAX=1000; docker compose up -d api
 node scripts/benchmark_cache.js
+Remove-Item Env:RATE_LIMIT_MAX; docker compose up -d api
 ```
+
+Sans cela, le script s'arrête sur un message qui donne ces commandes. Mesure refaite le
+18/12/2026 après l'ajout de J3-06 : 28,8 ms sans cache, 1,8 à 2,1 ms avec, 99 % de réussite,
+2 agrégations pour 100 requêtes : mêmes résultats que le rapport.

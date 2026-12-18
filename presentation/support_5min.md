@@ -39,7 +39,7 @@
 | Dernier état, priorité des ruches, file | `ruche:<code>` (hash), `risque` (ensemble trié), `file:envois` (liste) | 24 h / reconstructibles |
 | Alerte inspection critique | canal `alertes:<site>` | rien n'est stocké |
 
-- *Aimé Césaire* : sessions et révocation, **429 à la 6ᵉ tentative**, limitation par IP. *(à compléter avec vos captures J3-04 à J3-06)*
+- *Aimé Césaire* : « Redis est une mémoire très rapide. Il sert aussi à **protéger la connexion** : une session dure 15 minutes et se coupe dès qu'on se déconnecte ; après **5 mauvais mots de passe**, le compte est bloqué 15 minutes (réponse 429, même avec le bon mot de passe) ; au-delà de **60 requêtes par minute**, l'API fait patienter. Et Redis ne voit jamais le login ni l'adresse IP en clair, seulement une empreinte. »
 - *Riantsoa* : Redis **sécurisé** — sans mot de passe `NOAUTH`, compte de l'API limité (`CONFIG GET` → `NOPERM`), port fermé, secrets générés hors dépôt. Alerte reçue en direct par un abonné ; **pas durable** : un abonné absent la perd (une file durable, comme les Streams, la garderait).
 
 ---

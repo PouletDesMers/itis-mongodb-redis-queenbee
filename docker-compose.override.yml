@@ -18,6 +18,7 @@ services:
       REDIS_API_PASSWORD: ${REDIS_API_PASSWORD:-}
       REDIS_ALERTES_PASSWORD: ${REDIS_ALERTES_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     volumes:
       - ./redis:/redis:ro
       - secrets:/secrets
@@ -45,6 +46,11 @@ services:
   # L'API se connecte avec l'utilisateur ACL limité "queenbee-api".
   api:
     entrypoint: ["sh", "/redis/demarrer_api.sh"]
+    environment:
+      # J3-06 : limite de requêtes par minute et par IP (60 par défaut).
+      # Pour la mesure J3-03 (plus de 200 requêtes en quelques secondes), la relever
+      # le temps du test : voir docs/rapport_mesure.md, « Rejouer la mesure ».
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-60}
     volumes:
       - ./redis:/redis:ro
       - secrets:/secrets:ro

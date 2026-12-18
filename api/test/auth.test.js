@@ -6,7 +6,7 @@ import express from "express";
 import { MongoClient } from "mongodb";
 import { createApp } from "../src/app.js";
 import { createRedisClient, closeRedisClient } from "../src/redis.js";
-import { hacherMotDePasse, ouvrirSession, SESSION_TTL } from "../src/auth.js";
+import { hacherMotDePasse, ouvrirSession, SESSION_TTL, cleEchecsLogin, cleEchecsIp } from "../src/auth.js";
 import { limiterDebit } from "../src/rateLimit.js";
 
 const mongoUri = process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27017";
@@ -15,7 +15,8 @@ const suffixe = randomUUID().slice(0, 8);
 const LOGIN = `test_${suffixe}`;
 const MOT_DE_PASSE = randomUUID(); 
 const IP = "127.0.0.1";
-const CLES_ECHECS = [`echecs:login:${LOGIN}`, `echecs:ip:${IP}`];
+// Gouvernance : les cles contiennent une empreinte, jamais le login ni l'IP en clair
+const CLES_ECHECS = [cleEchecsLogin(LOGIN), cleEchecsIp(IP)];
 
 describe("Securite API : sessions, blocage, debit (J3-04/05/06)", () => {
     let mongoClient, db, redis, server, baseUrl;
@@ -95,15 +96,15 @@ describe("Securite API : sessions, blocage, debit (J3-04/05/06)", () => {
             assert.equal((await login("mauvais")).status, 401, `tentative ${i}`);
         }
         assert.equal((await login(MOT_DE_PASSE)).status, 429);
-        assert.equal(await redis.get(`echecs:login:${LOGIN}`), "5");
-        assert.ok(await redis.ttl(`echecs:login:${LOGIN}`) > 0);
+        assert.equal(await redis.get(cleEchecsLogin(LOGIN)), "5");
+        assert.ok(await redis.ttl(cleEchecsLogin(LOGIN)) > 0);
     });
 
     it("J3-05 : un succes remet a zero le compteur du login, pas celui de l'IP", async () => {
         for (let i = 1; i <= 3; i++) await login("mauvais");
         assert.equal((await login(MOT_DE_PASSE)).status, 200);
-        assert.equal(await redis.get(`echecs:login:${LOGIN}`), null);
-        assert.equal(await redis.get(`echecs:ip:${IP}`), "3");
+        assert.equal(await redis.get(cleEchecsLogin(LOGIN)), null);
+        assert.equal(await redis.get(cleEchecsIp(IP)), "3");
     });
 
     it("J3-05 : refuse un objet a la place du mot de passe (400, injection J2-04)", async () => {

@@ -492,7 +492,8 @@ le script vérifie d'abord que les documents existants sont conformes.
 |---|---|---|
 | J3-01 | `docker exec queenbee-redis sh /redis/j3-01_structures.sh` | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
 | J3-02 | `curl -i http://127.0.0.1:3000/sites/Kolda-03/synthese` (deux fois : `MISS` puis `HIT`) | [`docs/preuve/j3-02_j3-03_cache.md`](docs/preuve/j3-02_j3-03_cache.md) |
-| J3-03 | `node scripts/benchmark_cache.js` | [`docs/rapport_mesure.pdf`](docs/rapport_mesure.pdf) ([Markdown](docs/rapport_mesure.md)) |
+| J3-03 | `$env:RATE_LIMIT_MAX=1000; docker compose up -d api`, puis `node scripts/benchmark_cache.js`, puis `Remove-Item Env:RATE_LIMIT_MAX; docker compose up -d api` | [`docs/rapport_mesure.pdf`](docs/rapport_mesure.pdf) ([Markdown](docs/rapport_mesure.md)) |
+| J3-04, J3-05, J3-06 | `docker exec queenbee-api cat /secrets/demo_password`, puis `POST /auth/login` (`apiculteur_demo`), `GET /auth/me`, `POST /auth/logout` ; 6 mauvais mots de passe → 429 | [`docs/preuve/j3-04_05_06_securite_api.md`](docs/preuve/j3-04_05_06_securite_api.md) |
 | J3-07 | `docker exec queenbee-redis redis-cli PING` → `NOAUTH` | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
 | J3-08 | `docker exec -it queenbee-redis sh /redis/cli.sh alertes PSUBSCRIBE "alertes:*"`, puis une inspection critique dans Swagger | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
 | J3-09 | — | [`docs/gouvernance.md`](docs/gouvernance.md) (fiche de gouvernance, 10 rubriques) |

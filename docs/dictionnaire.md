@@ -57,6 +57,19 @@ période de trois jours calculée relativement au jour UTC de son exécution.
 | `humidite` | Number (entier ou décimal) | Oui | Humidité en pourcentage, ex. `65`. | Interne |
 | `poids_kg` | Number (entier ou décimal) | Oui | Poids mesuré en kilogrammes, ex. `28.4`. | Interne |
 
+## `users` (comptes de démonstration, J3-04)
+
+Copie de démonstration : dans le cahier des charges commun, les utilisateurs et
+leurs rôles restent dans PostgreSQL. Créés ou mis à jour à chaque démarrage de
+l'API (`api/demo/creer_utilisateurs.js`, lancé par `redis/demarrer_api.sh`).
+
+| Champ | Type BSON | Obligatoire | Description et exemple | Sensibilité |
+|---|---|---:|---|---|
+| `_id` | ObjectId | Oui (généré) | Identifiant technique. | Interne |
+| `login` | String | Oui | Identifiant de connexion, unique (index `login_unique`), ex. `apiculteur_demo`. N'apparaît jamais en clair dans une clé Redis (empreinte). | Personnelle |
+| `role` | String | Oui | `apiculteur` ou `coordinateur`. | Interne |
+| `mot_de_passe` | String | Oui | `sel:hachage` scrypt en hexadécimal ; jamais le mot de passe en clair. | **Secret** |
+
 ## `sites_ref` (référentiel climatique des sites, contrôle de cohérence)
 
 Copie en MongoDB du référentiel des sites (la source reste PostgreSQL dans le

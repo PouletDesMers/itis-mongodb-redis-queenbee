@@ -65,6 +65,12 @@ async function timedGet(url) {
     const res = await fetch(url);
     await res.arrayBuffer();
     const dt = performance.now() - t0;
+    if (res.status === 429) {
+        // J3-06 : la limitation de débit (60 requêtes/min par défaut) bloque la mesure.
+        throw new Error("429 : limite de débit atteinte. Relever la limite le temps de la mesure :\n"
+            + "  PowerShell : $env:RATE_LIMIT_MAX=1000; docker compose up -d api\n"
+            + "  puis, après la mesure : Remove-Item Env:RATE_LIMIT_MAX; docker compose up -d api");
+    }
     if (res.status !== 200) {
         throw new Error(`Statut HTTP inattendu (${res.status}) sur ${url}`);
     }

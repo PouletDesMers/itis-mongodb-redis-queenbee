@@ -13,9 +13,14 @@ compteurs atomiques (`INCR`).
 | Clé Redis | Type | Durée de vie | Rôle |
 |---|---|---|---|
 | `session:<jti>` | chaîne (JSON login + rôle) | 900 s | Session ouverte (J3-04) |
-| `echecs:login:<login>` | compteur | 900 s | Échecs d'un compte (J3-05) |
-| `echecs:ip:<ip>` | compteur | 900 s | Échecs d'une adresse IP (J3-05) |
-| `debit:<ip>:<minute>` | compteur | 60 s | Requêtes d'une IP dans la minute (J3-06) |
+| `echecs:login:<empreinte>` | compteur | 900 s | Échecs d'un compte (J3-05) |
+| `echecs:ip:<empreinte>` | compteur | 900 s | Échecs d'une adresse IP (J3-05) |
+| `debit:<empreinte>:<minute>` | compteur | 60 s | Requêtes d'une IP dans la minute (J3-06) |
+
+**Gouvernance (minimisation) :** ni le login ni l'adresse IP n'apparaissent en clair dans une clé.
+La clé contient une empreinte HMAC-SHA256 tronquée à 16 caractères (`empreinte()` dans `auth.js`),
+calculée avec le secret `/secrets/jwt_secret`, par exemple `echecs:ip:559cdd63932da9ac`.
+Un simple SHA-256 ne suffirait pas : les 4 milliards d'adresses IPv4 se retrouvent par force brute.
 
 Comptes : collection `users` (`login` unique, `mot_de_passe` = `sel:hachage` scrypt, `role`).
 Aucun mot de passe en clair ni dans la base ni dans le dépôt : le script de démo lit
@@ -122,13 +127,29 @@ Avec `MULTI`, le login aurait répondu 500 et la limitation aurait laissé tout 
 
 ## Reproduire
 
-Depuis `api/`, MongoDB et Redis démarrés :
+**Avec `docker compose up -d --build` (rien à faire) :** les comptes `apiculteur_demo` et
+`coordinateur_demo` sont créés au démarrage de l'API, avec un mot de passe généré dans le volume
+des secrets (`redis/demarrer_api.sh`). Pour le lire et tester (PowerShell) :
 
 ```powershell
-$env:DEMO_PASSWORD="<mot de passe de démo>"; npm run demo:users   # comptes de démo
-npm start                                                          # terminal 1
-npm test                                                           # 27 tests
+docker exec queenbee-api cat /secrets/demo_password
+curl.exe -s -X POST http://127.0.0.1:3000/auth/login -H "Content-Type: application/json" `
+  -d '{\"login\":\"apiculteur_demo\",\"password\":\"<mot de passe lu ci-dessus>\"}'
 ```
+
+Résultat vérifié le 18/12/2026 sur la pile sécurisée : connexion → 200 (`expiresIn: 900`, `TTL session:<jti>` = 900),
+`/auth/me` → 200, `/auth/logout` → 204, `/auth/me` ensuite → 401 ; 6 tentatives fausses → 401 ×5 puis 429.
+
+**Tests automatiques**, depuis `api/` (ils se connectent à Redis sans mot de passe) :
+
+```powershell
+docker compose -f ../docker-compose.yml up -d    # Redis en mode développement
+npm test                                         # 31 tests
+docker compose -f ../docker-compose.yml -f ../docker-compose.override.yml up -d   # retour au mode sécurisé
+```
+
+La limite de 60 requêtes par minute est réglable par `RATE_LIMIT_MAX` (`docker-compose.override.yml`),
+par exemple pour la mesure J3-03 qui envoie plus de 200 requêtes en quelques secondes.
 
 ## Limites
 

@@ -3,7 +3,7 @@
 > J3-09 · 18/12/2026 · rédigée par Brice (gouvernance). Construite à partir des livrables J1 à J3 ; chaque règle renvoie au fichier qui l'applique.
 > Principe directeur : **Redis n'est jamais la source de vérité**, et une donnée n'entre dans une base ou un cache
 > que si on sait la décrire, la classer, la protéger, la tracer et décider combien de temps on la garde.
-> Légende : ✅ appliqué dans le code · 🟡 en cours · ❌ à faire (limite assumée).
+> Légende : ✅ appliqué dans le code · ❌ à faire (limite assumée).
 
 ## 1. Catalogue
 
@@ -12,11 +12,12 @@
 | `hives` | MongoDB | 411 ruches : code, site, espèce, position GPS, tags | copie opérationnelle (référentiel commun : PostgreSQL) | [dictionnaire](dictionnaire.md#hives) |
 | `inspections` | MongoDB | visites, observations imbriquées, références de photos, traçabilité | **oui** | [dictionnaire](dictionnaire.md#inspections) |
 | `measures` | MongoDB | 115 210 mesures (température, humidité, poids), 96 par ruche et par jour | **oui** | [dictionnaire](dictionnaire.md#measures) |
+| `users` | MongoDB | 2 comptes de démonstration : login, rôle, mot de passe **haché** (scrypt + sel) | copie de démonstration (référentiel commun : PostgreSQL) | [dictionnaire](dictionnaire.md) |
 | `sites_ref` | MongoDB | référentiel climatique des 8 sites (contrôle de cohérence) | copie (source : PostgreSQL) | [dictionnaire](dictionnaire.md) |
 | `rejets` | MongoDB | journal des saisies refusées | oui (journal) | [dictionnaire](dictionnaire.md) |
 | `ruche:<code>`, `risque`, `file:envois` | Redis | dernier état, classement par risque, file d'alertes | **non** (reconstruits depuis MongoDB) | [preuve J3-01](preuve/j3-01_j3-07_j3-08_redis.md) |
 | `synthese:<site>`, `verrou:synthese:<site>` | Redis | cache du tableau de bord, verrou anti-avalanche | non | [preuve J3-02](preuve/j3-02_j3-03_cache.md) |
-| `session:*`, `echecs:*`, `debit:*` | Redis | sessions, compteur d'échecs, limitation de débit | non | J3-04 à J3-06 🟡 |
+| `session:<jti>`, `echecs:login:<empreinte>`, `echecs:ip:<empreinte>`, `debit:<empreinte>:<minute>` | Redis | sessions, compteurs d'échecs, limitation de débit | non | [preuve J3-04 à J3-06](preuve/j3-04_05_06_securite_api.md) |
 | `alertes:<site>` | Redis (canal) | alertes d'inspection critique, **rien n'est stocké** | non | [preuve J3-08](preuve/j3-01_j3-07_j3-08_redis.md) |
 | Utilisateurs, sites, récoltes | PostgreSQL + PostGIS | référentiel commun | oui | hors périmètre du TP ([choix](choix_architecture.md)) |
 
@@ -27,7 +28,8 @@
 | **Sensible** | `hives.position` (GPS) | Localise un rucher : risque de **vol de ruches**. Jamais exposée par l'API, absente de Redis et des alertes. Les sauvegardes qui la contiennent sont hors du dépôt (`backups/` ignoré). |
 | **Sensible** | `observations[].photos` | Une photo peut montrer une personne, une plaque ou un lieu identifiable. Seule une référence de fichier est stockée, pas l'image. |
 | **Personnelle (pseudonymisée)** | `inspections.auteur` | Identifie une personne indirectement : format `u-xxxx`, un nom ou un e-mail est refusé (400). |
-| **Personnelle (secret)** | mots de passe, jetons de session | Jamais stockés en clair ni journalisés ; secrets Redis et JWT générés hors dépôt. |
+| **Personnelle (secret)** | mots de passe, jetons de session | Mots de passe des comptes hachés (scrypt + sel), jamais en clair ni journalisés ; jeton = identifiant aléatoire (`jti`) révocable ; secrets Redis, de session et mot de passe de démonstration générés hors dépôt. |
+| **Personnelle** | `users.login`, adresse IP du client | Servent au blocage (J3-05) et à la limitation (J3-06), mais n'apparaissent dans Redis que sous forme d'**empreinte** (voir 7). |
 | Interne | mesures, inspections (état, notes), clés Redis | Utiles à l'exploitation, sans identité. Une note libre peut contenir une donnée personnelle : elle n'est jamais recopiée dans les journaux ni les alertes. |
 | Public | espèce, pays et climat des sites | Information générale, sans risque. |
 
@@ -48,7 +50,7 @@
 - **Journal des rejets** (`rejets`) : route, code HTTP, motif, noms des champs reçus ; **ni le corps brut ni l'adresse IP**. ✅
 - **Conservation** : 90 jours, purge automatique par l'index TTL `rejets_ttl_90j`. ✅
 - Fusion de conflit notée dans le document (J2-06). ✅
-- ❌ `auteur` vaut `u-anonyme` tant que les sessions (J3-04) ne fournissent pas l'utilisateur authentifié.
+- ❌ Les routes métier ne sont pas encore protégées par la session : `auteur` est déclaré par l'application (`u-anonyme` par défaut) au lieu d'être tiré du compte connecté.
 
 ## 5. Accès et sécurité
 
@@ -61,7 +63,8 @@
 
 - **Redis** ✅ : mot de passe obligatoire (`NOAUTH` sinon), port non exposé, utilisateurs ACL **limités** : `queenbee-api` (8 préfixes de clés, ~30 commandes, ni `CONFIG` ni `KEYS`), `alertes-lecteur` (abonnement seul). Preuve des refus `NOPERM` : [J3-07](preuve/j3-01_j3-07_j3-08_redis.md).
 - **Secrets** ✅ : générés au premier démarrage dans un volume Docker, jamais dans le dépôt (`.env` ignoré par Git), lus dans le conteneur (pas en paramètre visible dans `ps`).
-- **Injection** ✅ : corrigée et démontrée (J2-04). **Blocage après 5 échecs, limitation de débit, révocation de session** 🟡 J3-04 à J3-06.
+- **Injection** ✅ : corrigée et démontrée (J2-04), y compris sur `/auth/login` (400).
+- **Authentification** ✅ (J3-04 à J3-06) : session de 15 min révocable (`/auth/logout`) ; **blocage après 5 échecs** (429 pendant 15 min, même avec le bon mot de passe) ; **60 requêtes par minute et par IP** (429 + `Retry-After`). Comptes de démonstration créés au démarrage, mot de passe généré dans le volume des secrets.
 - ❌ **MongoDB sans authentification** dans le Docker du TP (port limité à `127.0.0.1`). À faire : activer l'authentification et un compte `readWrite` limité à la base `queenbee` pour l'API.
 - ❌ **Chiffrement** : pas de TLS entre l'API et les bases (réseau Docker local), archives de sauvegarde non chiffrées. À prévoir en production.
 
@@ -72,7 +75,7 @@
 | `synthese:<site>` | 300 s ± 30 s | expiration, ou `DEL` à chaque inspection du site |
 | `verrou:synthese:<site>` | 10 s | expiration, ou libération par son propriétaire (Lua) |
 | `ruche:<code>` | 24 h, renouvelée à chaque mesure | expiration (ruche muette = état périmé) |
-| `session:*` / `echecs:*` / `debit:*` | durée du jeton / 15 min / 60 s | expiration ; révocation par `jti` 🟡 |
+| `session:<jti>` / `echecs:*` / `debit:*` | 900 s (= le jeton) / 900 s / 60 s | expiration ; `DEL session:<jti>` à la déconnexion (révocation) ; compteur du login remis à zéro après un succès |
 | `alertes:<site>` | 0 (pub/sub) | rien n'est stocké |
 | `rejets` | 90 jours | index TTL |
 | `measures` | conservées brutes dans le TP | ❌ à décider : agréger par jour au-delà d'un an, puis supprimer le brut |
@@ -81,7 +84,7 @@
 ## 7. Conformité et souveraineté
 
 - **Minimisation** ✅ : auteur pseudonyme ; journal sans contenu ni IP ; alerte limitée à `type`, `ruche_id`, `site`, `date`, `inspection_id` (ni auteur, ni note).
-- **Pas de donnée personnelle dans les clés Redis** : convention appliquée aux clés J3-01/J3-02. ⚠️ Pour `echecs:*` et `debit:*` (J3-05/J3-06), le cahier demande un compteur **par login et par adresse IP** : la décision du groupe est de mettre dans la clé une **empreinte** (SHA-256 tronqué) et non l'identifiant ou l'IP en clair.
+- **Pas de donnée personnelle en clair dans les clés Redis** ✅ : le cahier demande un compteur **par login et par adresse IP** (J3-05, J3-06) ; la clé contient une **empreinte HMAC-SHA256** calculée avec un secret (`empreinte()` dans `api/src/auth.js`), par exemple `echecs:ip:559cdd63932da9ac`. Un simple SHA-256 ne suffirait pas : une adresse IPv4 se retrouve par force brute. Seules exceptions : les clés **fictives** de l'exercice de l'enseignant chargées par l'import (`echecs:apiculteur_A`, `debit:192.0.2.10:…`, adresses réservées à la documentation), qui expirent en moins de 15 minutes.
 - **Consentement** : à recueillir à la création du compte (photos, géolocalisation) — à vérifier, responsable : administrateur.
 - **Cadre applicable** : RGPD (établissement en France) et lois des trois pays hôtes des sites (`sites_ref`) : Sénégal (loi n° 2008-12 sur les données personnelles), Côte d'Ivoire et Cameroun — **à vérifier** par l'administrateur avec un juriste, notamment le pays où les sauvegardes peuvent être stockées.
 
@@ -97,7 +100,7 @@
 | Données | Propriétaire |
 |---|---|
 | `measures`, `synthese:*`, `verrou:*`, rapport de mesure | **Clément** |
-| `inspections`, `session:*`, `echecs:*`, `debit:*` | **Aimé Césaire** |
+| `inspections`, `users`, `session:*`, `echecs:*`, `debit:*` | **Aimé Césaire** |
 | `hives`, `sites_ref`, `ruche:*`, `risque`, `file:*`, `alertes:*`, secrets et ACL Redis | **Riantsoa** |
 | Fiche de gouvernance, dictionnaire, schémas de validation, sauvegarde, `rejets` (rétention) | **Brice** |
 
@@ -112,6 +115,6 @@
 **Ce qui reste à faire**
 
 - Authentification MongoDB avec un compte limité pour l'API ; TLS et chiffrement des sauvegardes.
-- Sessions, blocage après 5 échecs et limitation de débit (J3-04 à J3-06), puis `auteur` issu de la session.
+- Protéger les routes métier par la session, puis tirer `auteur` du compte connecté ; déplacer les comptes vers PostgreSQL (référentiel commun).
 - Politique de rétention des mesures brutes et des inspections ; cadre légal des pays hôtes à faire vérifier.
 - Réplication (3 nœuds, `w: "majority"`) et sauvegarde planifiée hors serveur.

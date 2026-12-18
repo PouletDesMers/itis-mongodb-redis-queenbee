@@ -34,3 +34,4 @@ creer redis_password         "${REDIS_PASSWORD:-}"
 creer redis_api_password     "${REDIS_API_PASSWORD:-}"
 creer redis_alertes_password "${REDIS_ALERTES_PASSWORD:-}"
 creer jwt_secret             "${JWT_SECRET:-}"
+creer demo_password          "${DEMO_PASSWORD:-}"   # comptes de démonstration (J3-04)

@@ -1,5 +1,5 @@
 // J3-04 (Securite API) : AJOUT - authentification et sessions
-import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { isValidUuid } from "./validation.js";
 import express from "express";
@@ -53,13 +53,26 @@ export async function revoquerSession(redis, jti) {
 }
 
 // J3-05 (Securite API) : AJOUT - blocage apres 5 echecs (UC-T01)
-// Compteurs echecs:login:<login> et echecs:ip:<ip>, avec expiration
+// Compteurs echecs:login:<empreinte> et echecs:ip:<empreinte>, avec expiration
 export const MAX_ECHECS_LOGIN = 5;
 export const MAX_ECHECS_IP = 20;
 export const BLOCAGE_TTL = Number(process.env.BLOCAGE_TTL ?? 900);
 
-const cleLogin = (login) => `echecs:login:${login}`;
-const cleIp = (ip) => `echecs:ip:${ip}`;
+// Gouvernance (axe 7, minimisation) : ni login ni adresse IP EN CLAIR dans une clé
+// Redis. La clé contient une empreinte HMAC-SHA256 (16 caractères), calculée avec
+// un secret généré au démarrage (/secrets/jwt_secret, voir redis/demarrer_api.sh).
+// Un simple SHA-256 ne suffirait pas : les 4 milliards d'adresses IPv4 se
+// retrouvent par force brute. Sans secret (tests), une clé aléatoire par processus.
+const CLE_EMPREINTE = process.env.JWT_SECRET || randomBytes(32).toString("hex");
+
+export function empreinte(valeur) {
+    return createHmac("sha256", CLE_EMPREINTE).update(String(valeur)).digest("hex").slice(0, 16);
+}
+
+export const cleEchecsLogin = (login) => `echecs:login:${empreinte(login)}`;
+export const cleEchecsIp = (ip) => `echecs:ip:${empreinte(ip)}`;
+const cleLogin = cleEchecsLogin;
+const cleIp = cleEchecsIp;
 
 // true si le login OU l'IP a atteint son seuil
 export async function estBloque(redis, login, ip) {
