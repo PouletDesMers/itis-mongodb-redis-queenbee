@@ -1,9 +1,16 @@
 # Modèle de documents
 
-- [1. Modèle documentaire](#1-modèle-documentaire)
-- [2. Exemples de documents](#2-exemples-de-documents)
-- [3. Choix de modélisation](#3-choix-de-modélisation)
-- [4. Comparaison avec le relationnel](#4-comparaison-avec-le-relationnel)
+- [Modèle de documents](#modèle-de-documents)
+  - [1. Modèle documentaire](#1-modèle-documentaire)
+  - [2. Exemples de documents](#2-exemples-de-documents)
+    - [`hives`](#hives)
+    - [`inspections`](#inspections)
+    - [`measures`](#measures)
+  - [3. Choix de modélisation](#3-choix-de-modélisation)
+    - [Observations dans `inspections` : imbriquer](#observations-dans-inspections--imbriquer)
+    - [Mesures capteurs : un document par mesure](#mesures-capteurs--un-document-par-mesure)
+    - [Lien ruche / site : référencer](#lien-ruche--site--référencer)
+  - [4. Comparaison avec le relationnel](#4-comparaison-avec-le-relationnel)
 
 ## 1. Modèle documentaire
 
@@ -36,7 +43,9 @@ erDiagram
         float poids_kg
     }
 ```
+Generation automatic à partir de la base:
 
+![alt text](img/queenbee_18_12_2026.png)
 ## 2. Exemples de documents
 
 ### `hives`
