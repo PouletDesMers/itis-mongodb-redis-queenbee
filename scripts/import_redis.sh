@@ -213,10 +213,13 @@ for item in data["rate_limits"]:
 # 8. STRING JSON : cache du tableau de bord
 # --------------------------------------------------
 
-print("\n8. CACHE JSON : TABLEAU DE BORD")
+print("\n8. CACHE JSON : TABLEAU DE BORD (exemple)")
 
+# Préfixe "exemple:" : ces chiffres sont fictifs. Écrits dans "synthese:<site>",
+# la clé du vrai cache de l'API (J3-02), ils seraient servis comme un HIT
+# pendant 5 minutes à la place du calcul MongoDB.
 for dashboard in data["dashboard"]:
-    key = f"synthese:{dashboard['site']}"
+    key = f"exemple:synthese:{dashboard['site']}"
 
     valeur = json.dumps(
         dashboard,

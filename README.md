@@ -486,6 +486,18 @@ documents des ruches synthétiques `RU-0500` à `RU-0899` avant de les recréer.
 Appliquer les schémas (J2-03) **après** la génération des mesures (J1-06) :
 le script vérifie d'abord que les documents existants sont conformes.
 
+### Preuves J3
+
+| Réf. | Commande | Preuve |
+|---|---|---|
+| J3-01 | `docker exec queenbee-redis sh /redis/j3-01_structures.sh` | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| J3-02 | `curl -i http://127.0.0.1:3000/sites/Kolda-03/synthese` (deux fois : `MISS` puis `HIT`) | [`docs/preuve/j3-02_j3-03_cache.md`](docs/preuve/j3-02_j3-03_cache.md) |
+| J3-03 | `node scripts/benchmark_cache.js` | [`docs/rapport_mesure.pdf`](docs/rapport_mesure.pdf) ([Markdown](docs/rapport_mesure.md)) |
+| J3-07 | `docker exec queenbee-redis redis-cli PING` → `NOAUTH` | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| J3-08 | `docker exec -it queenbee-redis sh /redis/cli.sh alertes PSUBSCRIBE "alertes:*"`, puis une inspection critique dans Swagger | [`docs/preuve/j3-01_j3-07_j3-08_redis.md`](docs/preuve/j3-01_j3-07_j3-08_redis.md) |
+| J3-09 | — | [`docs/gouvernance.md`](docs/gouvernance.md) (fiche de gouvernance, 10 rubriques) |
+| J3-10 | — | [`presentation/support_5min.md`](presentation/support_5min.md) (6 diapositives, minutage, répartition de la parole) |
+
 ## 12. Informations techniques
 
 | Élément | Configuration |
